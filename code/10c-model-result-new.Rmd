@@ -37,39 +37,6 @@ dir.500   <- file.path(dir.g, 'invest-health/City500')
 
 
 
-```{r - pop}
-
-dir.aois  <- file.path(dir.g, "invest-health/shp/places_in_or_touching_metros_487.shp")
-
-aois <- st_read(dir.aois) %>% st_drop_geometry()
-
-```
-
-
-```{r - model output}
-
-f <- file.path(dir.500, 'Cost_NDVI_TCCAdjusted_Monotonic_V1/pct10/PD_Results/results_with_pd_v1_pct10_a_20260623_154121.csv')
-prev_case <- read_csv(f, show_col_types = FALSE)
-
-length(unique(prev_case$city))
-```
-
-
-
-```{r - merge data}
-
-dat <- prev_case %>%
-  mutate(
-    pd_case_million     = pd_cases / 1e6,
-    pd_cost_million_usd = health_cost_savings_usd / 1e6,
-  )
-```
-
-
-
-
-### US-500
-
 ```{r - helper data}
 
 library(sf)
@@ -78,7 +45,7 @@ library(rnaturalearth)
 library(dplyr)
 
 # --- 1. MOCK DATA CREATION (Replace with your actual CSV loading) ---
-# If loading from file: df_city <- read.csv("your_data.csv")
+# If loading from file: dat_city <- read.csv("your_data.csv")
 
 
 # --- 2. PREPARE THE BASEMAP ---
@@ -95,8 +62,44 @@ us_mainland <- st_transform(us_mainland, crs = 5070)
 
 ```
 
+```{r - pop}
 
-```{r fitting}
+dir.aois  <- file.path(dir.g, "invest-health/shp/places_in_or_touching_metros_487.shp")
+
+aois <- st_read(dir.aois) %>% st_drop_geometry()
+
+```
+
+
+```{r - model output}
+
+f <- file.path(dir.500, 'Cost_NDVI_TCCAdjusted_Monotonic_V1/pct10/PD_Results/results_with_pd_v1_pct10_a_20260623_154121.csv')
+prev_case <- read_csv(f, show_col_types = FALSE)
+
+length(unique(prev_case$city))
+
+
+dat <- prev_case %>%
+  mutate(
+    pd_case_k     = pd_cases / 1e3,
+    pd_cost_k_usd = health_cost_savings_usd / 1e3,
+  )
+```
+
+
+
+
+
+
+
+
+
+
+
+# Viz
+
+
+```{r - plot - hist}
 
 library(ggplot2)
 
@@ -147,9 +150,7 @@ ggarrange(p_tc_0, p_ndvi, p_tc_tar, p_tc_new, nrow = 2, ncol = 2)
 ```
 
 
-# Viz
-
-```{r - plot}
+```{r - plot- tcc vs pd}
 
 library(ggplot2)
 library(ggrepel)
@@ -157,7 +158,7 @@ library(ggrepel)
 dat %>%
   filter(city == '0412000') %>%
   ggplot(., aes(x = current_tcc, 
-                y = pd_case_million, 
+                y = pd_case_k, 
                 # color = treecover_gap,
                 size = actual_delta_tcc, 
                 label = city)) +
@@ -185,7 +186,7 @@ dat %>%
   # coord_flip() +
   labs(
     x = "Tree Cover Mean (%)",
-    y = "Total preventable cases (in millions)",
+    y = "Total preventable cases (in thousand)",
     color = "Treecover Gap",
     title = "Tree Cover vs Total Preventable Cases"
   ) +
@@ -199,8 +200,9 @@ ggsave(f, width = 8, height = 6, units = 'in', dpi = 300)
 
 
 
+## map
 
-```{r load point shp}
+```{r - load point shp}
 
 f <- file.path(dir.g, 'invest-health', 'shp', 'aoi487_polylabel.gpkg')
 
@@ -215,17 +217,17 @@ pt <- pt %>%
 ```
 
 
-```{r join}
+```{r - agg to city + join}
 
 tcc_inc <- 10
 
-df_batch <- dat %>%
+dat_tract <- dat %>%
   dplyr::filter(tcc_increase_pct == tcc_inc) 
 
 
-df_city <- dat %>%
+dat_city <- dat_tract %>%
   group_by(city) %>%
-  summarise_at(vars(pd_cases), sum, na.rm = TRUE) %>%
+  summarise_at(vars(pd_cases, pd_case_k, pd_cost_k_usd), sum, na.rm = TRUE) %>%
   
   ## add sf
   left_join(x = pt,
@@ -239,20 +241,22 @@ df_city <- dat %>%
 ```
 
 
-```{r hist}
+```{r - plot - hist}
 
 
 # --- 3. PREPARE YOUR CITY DATA ---
 # Convert dataframe to simple feature object (sf)
 # Note: coords expects c("Longitude", "Latitude") order!
-# cities_sf <- st_as_sf(df_city, coords = c("longitude", "latitude"), crs = 4326)
-cities_sf <- df_city
+# cities_sf <- st_as_sf(dat_city, coords = c("longitude", "latitude"), crs = 4326)
+cities_sf <- dat_city
 
-hist(df_city$pd_per1kpop)
+hist(dat_city$pd_per1kpop)
+
+hist(dat_city$pd_case_k)
 ```
 
 
-```{r map}
+```{r - map}
 # Reproject cities to match the basemap
 cities_sf <- st_transform(cities_sf, crs = 5070)
 
@@ -266,11 +270,11 @@ ggplot() +
   
   # Layer B: City Points
   geom_sf(data = cities_sf, 
-          aes(size = pd_per1kpop, 
+          aes(size = pd_case_k, 
               fill = pd_per1kpop), 
           shape = 21, 
           color = "black",
-          stroke = 0.5,
+          stroke = 0.2,
           alpha = 0.5) +
   
   # --- 5. STYLING ---
@@ -285,17 +289,17 @@ ggplot() +
   # --- IMPROVEMENT A: SIZE SCALING ---
   # scale_size_area ensures 0 = size 0. max_size=12 makes the '8' big enough to see.
   # breaks defines what shows in the legend.
-  scale_size_area(max_size = 8, breaks = c(1, 2, 4, 8, 11), name = 'pd_per1k') +
+  scale_size_area(max_size = 10, breaks = c(1, 5, 10, 15, 20), name = 'pd_cases') +
   
   
   # --- IMPROVEMENT B: BINNED COLORS ---
   # Using a binned scale ('viridis_b') makes distinct color steps
   # distinct values are easier to read than a smooth gradient
-  scale_fill_viridis_b(option = "magma", direction = -1, breaks = c(1, 2, 4, 8, 11), name = 'pd_per1k') +
+  scale_fill_viridis_b(option = "magma", direction = -1, breaks = c(1, 2, 4, 6, 8, 10), name = 'pd_per1k') +
   
-  # Labels and Theme
-  labs(title = "US Cities: Distribution of Dead Cases",
-       subtitle = "Projected in US Albers Equal Area (EPSG:5070)") +
+  # # Labels and Theme
+  # labs(title = "US Cities: Distribution of Dead Cases",
+  #      subtitle = "Projected in US Albers Equal Area (EPSG:5070)") +
   
   
   # Guide customization to merge size/fill into one clean legend
@@ -310,6 +314,9 @@ ggplot() +
     plot.title = element_text(face = "bold", hjust = 0.5),
     plot.subtitle = element_text(hjust = 0.5, color = "gray50")
   )
+
+f <- paste0('./figures/pd_map_', ymd, '.png')
+ggsave(f, width = 7, height = 4, units = 'in', dpi = 300)
 ```
 
 
