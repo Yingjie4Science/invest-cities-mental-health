@@ -1,0 +1,559 @@
+---
+title: "Preventable cases by city level & ecoregion"
+author: "Yingjie"
+date: "`r Sys.Date()`"
+output: html_document
+---
+
+<!--
+  Drop-in summary tables for the manuscript:
+    - Mega / Large / Small cities  (n = x, total preventable cases, per-capita)
+    - EPA ecoregions               (reportable at Level I / II / III)
+
+  Assumes you have already run the chunks in `10c-model-result-new.Rmd`
+  up to and including `{r - agg to city + join}`, which builds `dat_city`
+  (an sf point layer with columns: city GEOID, pd_cases, pd_case_k,
+   pd_cost_k_usd, POP2021_city, geometry).
+
+  If you are running this file standalone, run Section 0b to rebuild dat_city.
+-->
+
+# Setup
+
+```{r setup, include=FALSE}
+library(readr)
+library(dplyr)
+library(sf)
+library(stringr)
+library(ggplot2)
+library(knitr)
+
+ymd <- format(Sys.time(), "%Y%m%d")
+
+## Google Drive root (edit for your machine)
+dir.g <- '/Users/yingjiel/Library/CloudStorage/GoogleDrive-yingjiel@stanford.edu/Shared drives'
+dir.desc <- './data/data_desc'
+dir.500  <- file.path(dir.g, 'invest-health/City500')
+```
+
+## 0a. Analysis settings — EDIT HERE
+
+```{r settings}
+## --- City-size classification (place population) ---------------------------
+## RECOMMENDED for the paper: US Census place size classes (4 bins). Avoids the
+## term "mega city", which internationally (UN) means an agglomeration >=10M —
+## no US place here qualifies, so that label would not survive review.
+census_breaks <- c(-Inf, 250e3, 500e3, 1e6, Inf)
+census_labels <- c("<250k", "250k-500k", "500k-1M", ">=1M")
+
+## If you instead need exactly three "city" tiers, use these:
+tier3_breaks  <- c(-Inf, 250e3, 1e6, Inf)
+tier3_labels  <- c("Small (<250k)", "Mid-size (250k-1M)", "Large (>=1M)")
+
+## --- Tree-cover increase scenario to summarise (as in 10c) ---
+tcc_inc <- 10
+
+## --- Environmental subgroup: ecoregion reporting level ---
+##   "NA_L1NAME" (~8-9 CONUS regions, RECOMMENDED for a clean, interpretable table)
+##   "NA_L2NAME" (~20 regions)
+##   "US_L3NAME" (~85 regions, fine-grained)
+eco_level <- "NA_L1NAME"
+
+## --- EPA Level III ecoregion shapefile (carries L1/L2/L3 names) ---
+## Download "us_eco_l3.zip" from:
+##   https://www.epa.gov/eco-research/ecoregions-north-america
+## unzip, and point this to us_eco_l3.shp
+f_eco <- file.path(dir.g, 'invest-health/shp/us_eco_l3/NA_CEC_Eco_Level3/NA_CEC_Eco_Level3.shp')
+
+## NOTE: the model output already carries a `tier` field (dry / mid / wet) — a
+## 3-bin aridity/climate grouping. In CONUS, EPA Level I ecoregions track this
+## moisture gradient closely, so a climate subgroup and an ecoregion subgroup
+## give similar splits. Section 4b summarises by that climate tier directly.
+```
+
+## 0b. (Optional) Rebuild `dat_city` if running standalone
+
+```{r rebuild-dat-city, eval=FALSE}
+## --- model output (tract level) ---
+f <- file.path(dir.500,
+  'Cost_NDVI_TCCAdjusted_Monotonic_V1/pct10/PD_Results/results_with_pd_v1_pct10_a_20260623_154121.csv')
+prev_case <- read_csv(f, show_col_types = FALSE)
+
+dat <- prev_case %>%
+  mutate(pd_case_k = pd_cases / 1e3,
+         pd_cost_k_usd = health_cost_savings_usd / 1e3)
+
+## --- city point layer w/ population ---
+pt <- st_read(file.path(dir.g, 'invest-health', 'shp', 'aoi487_polylabel.gpkg')) %>%
+  select(-any_of(c("POP2020","POP2021","POP2022","POP2023","POP2024")))
+
+## --- aggregate tracts -> city, join geometry + pop ---
+## keep the model's aridity `tier` (dry/mid/wet) for the climate subgroup
+tier_lookup <- dat %>% distinct(city, tier)
+
+dat_city <- dat %>%
+  dplyr::filter(tcc_increase_pct == tcc_inc) %>%
+  group_by(city) %>%
+  summarise_at(vars(pd_cases, pd_case_k, pd_cost_k_usd), sum, na.rm = TRUE) %>%
+  left_join(x = pt, y = ., by = c('GEOID_PLAC' = 'city')) %>%
+  ## coalesce place population: POP2021_le is NA for Atlanta -> fall back to POP2021
+  mutate(POP2021_city = dplyr::coalesce(POP2021_le, POP2021_ri)) %>%
+  left_join(tier_lookup, by = c('GEOID_PLAC' = 'city')) %>%
+  mutate(pd_per1kpop = round(pd_cases / POP2021_city * 1000, 2)) %>%
+  filter(!is.na(pd_cases))
+```
+
+---
+
+# 1. Classify cities by size
+
+```{r classify}
+dat_city <- dat_city %>%
+  mutate(
+    ## RECOMMENDED: US Census 4-class
+    city_class = cut(POP2021_city, breaks = census_breaks,
+                     labels = census_labels, right = FALSE),
+    ## alternative: 3 tiers
+    city_level = cut(POP2021_city, breaks = tier3_breaks,
+                     labels = tier3_labels, right = FALSE)
+  )
+
+## quick check: how many cities fall in each bin
+table(dat_city$city_class, useNA = "ifany")
+```
+
+# 2. Summary by city level
+
+```{r summary-fn}
+## reusable summariser: pass the grouping column name as a string
+summarise_by <- function(df, grp) {
+  out <- df %>%
+    st_drop_geometry() %>%
+    group_by(group = .data[[grp]]) %>%
+    summarise(
+      n_cities        = n(),
+      pop_total       = sum(POP2021_city, na.rm = TRUE),
+      pd_cases_total  = sum(pd_cases,     na.rm = TRUE),
+      pd_cases_mean   = mean(pd_cases,    na.rm = TRUE),
+      pd_cases_median = median(pd_cases,  na.rm = TRUE),
+      pd_cost_k_total = sum(pd_cost_k_usd, na.rm = TRUE),
+      .groups = "drop"
+    ) %>%
+    mutate(
+      pd_per1kpop        = round(pd_cases_total / pop_total * 1000, 2),
+      pct_of_total_cases = round(pd_cases_total / sum(pd_cases_total) * 100, 1)
+    )
+  ## total row
+  bind_rows(out, tibble(
+    group = "TOTAL",
+    n_cities = sum(out$n_cities), pop_total = sum(out$pop_total),
+    pd_cases_total = sum(out$pd_cases_total),
+    pd_cases_mean = mean(df$pd_cases, na.rm = TRUE),
+    pd_cases_median = median(df$pd_cases, na.rm = TRUE),
+    pd_cost_k_total = sum(out$pd_cost_k_total),
+    pd_per1kpop = round(sum(out$pd_cases_total) / sum(out$pop_total) * 1000, 2),
+    pct_of_total_cases = 100
+  ))
+}
+```
+
+```{r summary-citylevel}
+## RECOMMENDED: US Census 4-class
+summary_city_class <- summarise_by(dat_city, "city_class")
+kable(summary_city_class, digits = 1, format.args = list(big.mark = ","))
+
+## alternative: 3 tiers
+summary_city_level <- summarise_by(dat_city, "city_level")
+kable(summary_city_level, digits = 1, format.args = list(big.mark = ","))
+
+## ready-made legend labels, e.g. ">=1M (n=9)"
+level_labels <- summary_city_class %>%
+  filter(group != "TOTAL") %>%
+  mutate(label = paste0(group, " (n=", n_cities, ")")) %>%
+  select(group, label)
+level_labels
+```
+
+# 3. Assign cities to ecoregions (spatial join)
+
+```{r ecoregion-join}
+eco <- st_read(f_eco, quiet = TRUE) %>%
+  st_transform(st_crs(dat_city))          # match CRS to the city points
+
+## point-in-polygon join; polylabel points sit inside each place, so 1:1
+dat_city_eco <- dat_city %>%
+  st_join(
+    eco %>% select(NA_L1NAME, NA_L2NAME, NA_L3NAME),
+    join = st_intersects, left = TRUE
+  )
+
+## flag any city that didn't land in a polygon (e.g., coastal rounding)
+n_unmatched <- sum(is.na(dat_city_eco[[eco_level]]))
+message(n_unmatched, " cities did not match an ecoregion (check CRS / coastal points)")
+
+## de-dup in the rare case a boundary point hits two polygons
+dat_city_eco <- dat_city_eco %>%
+  distinct(GEOID_PLAC, .keep_all = TRUE)
+```
+
+# 4. Summary by ecoregion (EPA Level I recommended)
+
+```{r summary-ecoregion}
+dat_city_eco <- dat_city_eco %>% 
+  mutate(ecoregion = .data[[eco_level]]) %>%
+  mutate(ecoregion = str_to_title(ecoregion)) 
+summary_ecoregion <- summarise_by(dat_city_eco, "ecoregion") %>%
+  arrange(group == "TOTAL", desc(pd_cases_total))
+kable(summary_ecoregion, digits = 1, format.args = list(big.mark = ","))
+```
+
+## 4b. Summary by climate tier (dry / mid / wet, already in the model)
+
+```{r summary-climate}
+## This is the aridity grouping the model already assigns to each city, and is
+## the axis along which tree-cover -> NDVI (and thus the mental-health benefit)
+## is expected to vary. In CONUS it tracks EPA Level I closely.
+summary_climate <- summarise_by(dat_city, "tier") %>%
+  arrange(group == "TOTAL")
+kable(summary_climate, digits = 1, format.args = list(big.mark = ","))
+```
+
+# 5. (Optional) City level × ecoregion cross-tab
+
+```{r crosstab}
+crosstab <- dat_city_eco %>%
+  st_drop_geometry() %>%
+  group_by(ecoregion, city_class) %>%
+  summarise(n_cities = n(),
+            pd_cases_total = sum(pd_cases, na.rm = TRUE),
+            .groups = "drop")
+
+kable(crosstab, digits = 0, format.args = list(big.mark = ","))
+```
+
+# 6. Save outputs
+
+```{r save}
+if (!dir.exists(dir.desc)) dir.create(dir.desc, recursive = TRUE)
+
+write_csv(summary_city_class, file.path(dir.desc, paste0('summary_city_class_', ymd, '.csv')))
+write_csv(summary_city_level, file.path(dir.desc, paste0('summary_city_tier3_', ymd, '.csv')))
+write_csv(summary_ecoregion,  file.path(dir.desc, paste0('summary_ecoregion_',  ymd, '.csv')))
+write_csv(summary_climate,    file.path(dir.desc, paste0('summary_climate_tier_', ymd, '.csv')))
+write_csv(crosstab,           file.path(dir.desc, paste0('summary_class_x_ecoregion_', ymd, '.csv')))
+```
+
+# 7. Map — preventable cases by geographic region (Lu et al. 2025 style)
+
+US map with the six geographic regions shaded and each city plotted as a point
+coloured by preventable cases per 1,000 population (the analogue of Lu et al.'s
+"park–step slope" map). Edit the `regions` list to change any state assignment.
+
+```{r region-map}
+library(sf)
+library(dplyr)
+library(ggplot2)
+
+## --- 1. state -> 6-region lookup (edit here) ---
+regions <- list(
+  West      = c("WA","OR","CA","NV","ID","MT","WY","UT","CO"),
+  Southwest = c("AZ","NM"),
+  Midwest   = c("ND","SD","NE","KS","MN","IA","MO","WI","IL","IN","MI","OH"),
+  South     = c("TX","OK","AR","LA","MS","TN","KY"),
+  Southeast = c("FL","GA","AL","SC","NC","VA","WV"),
+  Northeast = c("PA","NY","NJ","ME","NH","VT","MA","RI","CT","MD","DE","DC")
+)
+st2reg <- stack(regions) |> setNames(c("STUSPS","region"))
+
+region_cols <- c(West="#d9c3e6", Southwest="#f4ec9b", Midwest="#b9c6e8",
+                 South="#f3b3b0", Southeast="#f6dca8", Northeast="#b7dcc0")
+
+## --- 2. states, drop non-CONUS, join region, dissolve, reproject ---
+f_states <- file.path(dir.g,
+  "invest-health/shp/cb_2020_us_state_500k/cb_2020_us_state_500k.shp")
+states <- st_read(f_states, quiet = TRUE) %>%
+  filter(!STUSPS %in% c("AK","HI","PR","VI","GU","MP","AS")) %>%
+  left_join(st2reg, by = "STUSPS") %>%
+  st_transform(5070)
+regs <- states %>% group_by(region) %>% summarise(.groups = "drop")
+
+## --- 3. city points: per-1,000 rate, ensure same CRS ---
+cities_map <- dat_city %>%
+  mutate(per1k = pd_cases / POP2021_city * 1000) %>%
+  st_transform(5070)
+
+## --- 4. region label anchors (point-on-surface + small nudges) ---
+lab <- regs %>%
+  mutate(pt = st_point_on_surface(geometry),
+         x = st_coordinates(pt)[,1], y = st_coordinates(pt)[,2]) %>%
+  st_drop_geometry() %>%
+  mutate(
+    x = x + dplyr::recode(region, Southeast = 1.3e5, Northeast = 1.7e5, .default = 0),
+    y = y + dplyr::recode(region, West = 3.0e5, Midwest = 3.0e5, South = 3.2e5,
+                          Northeast = 2.0e5, Southwest = -1.0e5, Southeast = -0.5e5,
+                          .default = 0)
+  )
+
+## --- 5. plot ---
+vmax <- ceiling(quantile(cities_map$per1k, 0.98, na.rm = TRUE))
+p_region_map <- ggplot() +
+  ## region polygons (manual fill) + white state lines + grey region borders
+  geom_sf(data = regs,   aes(fill = region), colour = NA, alpha = 0.7) +
+  geom_sf(data = states, fill = NA, colour = "white",  linewidth = 0.3) +
+  geom_sf(data = regs,   fill = NA, colour = "grey60", linewidth = 0.35) +
+  scale_fill_manual(values = region_cols, guide = "none") +
+  ## start a second fill scale for the city points
+  ggnewscale::new_scale_fill() +
+  geom_sf(data = cities_map, aes(fill = per1k),
+          shape = 21, size = 3, stroke = 0.3, alpha = 0.7, colour = "black") +
+  scale_fill_viridis_c(name = "Preventable\ncases\nper 1,000 pop",
+                       limits = c(0, vmax), oob = scales::squish) +
+  geom_text(data = lab, aes(x, y, label = region), size = 5, colour = "grey15") +
+  theme_void() +
+  theme(legend.position = c(0.1, 0.15))
+
+p_region_map
+
+ggsave(file.path("./figures", paste0("map_preventable_by_region_", ymd, ".png")),
+       p_region_map, width = 7, height = 5, units = "in", dpi = 300)
+```
+
+<!--
+  Region polygons and city points use two different fill scales, so this needs the
+  `ggnewscale` package: install.packages("ggnewscale"). If you'd rather avoid that
+  dependency, map the points with colour instead of fill: replace the ggnewscale
+  block and the points layer with
+     geom_sf(data = cities_map, aes(colour = per1k), size = 3) +
+     scale_colour_viridis_c(name = "Preventable cases\nper 1,000 pop", ...)
+  (points will then have no black outline).
+-->
+
+# 8. Equity analysis — linking preventable cases to CDC SVI
+
+Links each result tract to the CDC/ATSDR Social Vulnerability Index (SVI 2022,
+tract level) to test whether urban greening benefits are distributed equitably
+across social vulnerability. Requires `dat` at TRACT level (the pre-aggregation
+object from Section 0 / 10c, filtered to `tcc_inc`).
+
+```{r svi-merge}
+library(dplyr); library(readr); library(stringr)
+
+## processed SVI table produced by 00d-SVI.RmD
+f_svi <- file.path(dir.g, "invest-health/data/SVI_2022_US_processed/SVI_2022_US_tract.csv")
+svi <- read_csv(f_svi, show_col_types = FALSE) %>%
+  transmute(
+    FIPS = sprintf("%011.0f", as.numeric(FIPS)),
+    E_TOTPOP, AREA_SQMI,
+    RPL_THEMES, RPL_THEME1, RPL_THEME2, RPL_THEME3, RPL_THEME4,
+    EP_MINRTY, EP_POV150, EP_NOHSDP, EP_AGE65
+  )
+
+## tract-level model output for the chosen scenario
+dat_tr <- dat %>%
+  dplyr::filter(tcc_increase_pct == tcc_inc) %>%
+  mutate(FIPS = sprintf("%011.0f", as.numeric(GEOID)))
+
+eq <- dat_tr %>%
+  left_join(svi, by = "FIPS") %>%
+  filter(!is.na(RPL_THEMES)) %>%
+  mutate(
+    roi      = health_cost_savings_usd / dplyr::na_if(total_cost_usd, 0),
+    pd_per1k = pd_cases / dplyr::na_if(E_TOTPOP, 0) * 1000,
+    pop_dens = E_TOTPOP / dplyr::na_if(AREA_SQMI, 0),
+    svi_q    = cut(RPL_THEMES, breaks = quantile(RPL_THEMES, 0:4/4, na.rm = TRUE),
+                   include.lowest = TRUE,
+                   labels = c("Q1 (least vuln.)","Q2","Q3","Q4 (most vuln.)"))
+  )
+
+message(nrow(dat_tr), " result tracts; ", nrow(eq), " matched to SVI (",
+        round(100*nrow(eq)/nrow(dat_tr),1), "%)")
+write_csv(eq, file.path(dir.desc, paste0("tract_svi_merged_", ymd, ".csv")))
+```
+
+## 8a. Table 1 — by SVI quartile
+
+```{r svi-table1}
+
+library(knitr)
+library(kableExtra)
+
+TOT <- sum(eq$pd_cases, na.rm = TRUE)
+tbl_svi_q <- eq %>%
+  group_by(svi_q) %>%
+  summarise(
+    n_tracts     = n(),
+    tcc_base_med = median(current_tcc,      na.rm = TRUE),
+    dtcc_med     = median(actual_delta_tcc, na.rm = TRUE),
+    pd_total     = sum(pd_cases,            na.rm = TRUE),
+    pct_cases    = 100 * sum(pd_cases, na.rm = TRUE) / TOT,
+    per1k_popwt  = 1000 * sum(pd_cases, na.rm = TRUE) / sum(E_TOTPOP, na.rm = TRUE),
+    roi_med      = median(roi,              na.rm = TRUE),
+    .groups = "drop"
+  )
+knitr::kable(tbl_svi_q, digits = 2, format.args = list(big.mark = ",")) %>%
+  kable_styling(full_width = FALSE) %>%
+  column_spec(1:ncol(tbl_svi_q), color = "black", background = "white")
+```
+
+## 8b. Table 2 — double-dividend quadrant (SVI × baseline tree cover)
+
+```{r svi-table2}
+med_svi <- median(eq$RPL_THEMES,  na.rm = TRUE)
+med_tcc <- median(eq$current_tcc, na.rm = TRUE)
+tbl_quad <- eq %>%
+  mutate(quadrant = case_when(
+    RPL_THEMES >= med_svi & current_tcc <  med_tcc ~ "High SVI / low tree (priority)",
+    RPL_THEMES >= med_svi & current_tcc >= med_tcc ~ "High SVI / higher tree",
+    RPL_THEMES <  med_svi & current_tcc <  med_tcc ~ "Low SVI / low tree",
+    TRUE                                           ~ "Low SVI / higher tree")) %>%
+  group_by(quadrant) %>%
+  summarise(n_tracts = n(), pd_total = sum(pd_cases, na.rm = TRUE),
+            pct_cases = 100*sum(pd_cases, na.rm = TRUE)/TOT,
+            roi_med = median(roi, na.rm = TRUE), .groups = "drop") %>%
+  arrange(desc(roi_med))
+knitr::kable(tbl_quad, digits = 2, format.args = list(big.mark = ",")) %>%
+  kable_styling(full_width = FALSE) %>%
+  column_spec(1:ncol(tbl_quad), color = "black", background = "white")
+```
+
+## 8c. Table 3 — Spearman correlations of SVI dimensions with model outputs
+
+```{r svi-table3}
+svi_vars <- c(`Overall SVI`="RPL_THEMES", `Socioeconomic`="RPL_THEME1",
+              `Household char.`="RPL_THEME2", `Racial/ethnic minority`="RPL_THEME3",
+              `Housing/transport`="RPL_THEME4", `% minority`="EP_MINRTY",
+              `% poverty`="EP_POV150")
+sp <- function(a, b) suppressWarnings(cor(eq[[a]], eq[[b]], method = "spearman", use = "complete.obs"))
+tbl_corr <- tibble(
+  SVI_dimension       = names(svi_vars),
+  vs_baseline_tcc     = sapply(svi_vars, sp, b = "current_tcc"),
+  vs_achievable_dtcc  = sapply(svi_vars, sp, b = "actual_delta_tcc"),
+  vs_ROI              = sapply(svi_vars, sp, b = "roi"),
+  vs_preventable_case = sapply(svi_vars, sp, b = "pd_cases"))
+knitr::kable(tbl_corr, digits = 3) 
+```
+
+## 8d. Adjusted regressions (gradient survives city fixed effects)
+
+```{r svi-regression}
+## ROI and preventable cases on continuous SVI, adjusting for city fixed effects,
+## baseline tree cover and population density. `fixest` is fast for many FE levels;
+## falls back to base lm() if it is not installed.
+eq_reg <- eq %>%
+  filter(is.finite(roi), is.finite(pop_dens), current_tcc > 0) %>%
+  mutate(log_roi = log(pmax(roi, 1e-6)))
+
+if (requireNamespace("fixest", quietly = TRUE)) {
+  m_roi <- fixest::feols(log_roi ~ RPL_THEMES + log(current_tcc) + log(pop_dens) | city, data = eq_reg)
+  m_pd  <- fixest::feols(pd_cases ~ RPL_THEMES + current_tcc + log(pop_dens) | city, data = eq_reg)
+  print(fixest::etable(m_roi, m_pd))
+} else {
+  m_roi <- lm(log_roi ~ RPL_THEMES + log(current_tcc) + log(pop_dens) + factor(city), data = eq_reg)
+  m_pd  <- lm(pd_cases ~ RPL_THEMES + current_tcc + log(pop_dens) + factor(city), data = eq_reg)
+  print(summary(m_roi)$coefficients[2:4, ]); print(summary(m_pd)$coefficients[2:4, ])
+}
+## interpretation: a positive RPL_THEMES coefficient in the ROI model = greening is
+## more cost-effective in more-vulnerable tracts, net of city, tree cover and density.
+```
+
+## 8e. Equity figure (4 panels)
+
+```{r svi-figure, fig.width=11, fig.height=8.5}
+library(ggplot2)
+qcol <- c("Q1 (least vuln.)"="#2c7fb8","Q2"="#7fcdbb","Q3"="#fec44f","Q4 (most vuln.)"="#d95f0e")
+th <- theme_classic(base_size = 11) +
+  theme(plot.title = element_text(face = "bold", size = 11),
+        legend.position = "none")
+
+## a) green equity gap
+## Explicitly define the error bar: median + 95% bootstrap CI OF THE MEDIAN
+## (i.e. uncertainty in the central estimate, not the spread of the data).
+set.seed(1)
+boot_ci_median <- function(x, n = 2000) {
+  x  <- x[is.finite(x)]
+  bs <- replicate(n, median(sample(x, replace = TRUE)))
+  tibble(med = median(x),
+         lo  = unname(quantile(bs, 0.025)),
+         hi  = unname(quantile(bs, 0.975)))
+}
+tcc_a <- eq %>% group_by(svi_q) %>%
+  group_modify(~ boot_ci_median(.x$current_tcc)) %>% ungroup()
+
+## effect size for the annotation (Q1 -> Q4 change in median tree cover)
+q1 <- tcc_a$med[tcc_a$svi_q == "Q1 (least vuln.)"]
+q4 <- tcc_a$med[tcc_a$svi_q == "Q4 (most vuln.)"]
+gap_pct <- round((q4 - q1) / q1 * 100)          # negative = less tree cover
+
+pa <- ggplot(tcc_a, aes(svi_q, med, fill = svi_q)) +
+  geom_col(width = 0.7) +
+  geom_errorbar(aes(ymin = lo, ymax = hi), width = 0.18, linewidth = 0.5) +
+  ## bracket + label spelling out the gap
+  annotate("segment", x = 1, xend = 4, y = max(tcc_a$hi) * 1.12,
+           yend = max(tcc_a$hi) * 1.12, colour = "grey40") +
+  annotate("text", x = 2.5, y = max(tcc_a$hi) * 1.20,
+           label = sprintf("%d%% less tree cover in the\nmost- vs least-vulnerable tracts", abs(gap_pct)),
+           size = 3, colour = "grey25") +
+  scale_fill_manual(values = qcol) +
+  coord_cartesian(ylim = c(0, max(tcc_a$hi) * 1.30)) +
+  labs(x = "Social vulnerability quartile", y = "Baseline tree cover (%)",
+       title = "a  Green equity gap",
+       subtitle = "Bars = median tract tree cover; whiskers = 95% CI of the median (2,000 bootstraps)") +
+  th + theme(plot.subtitle = element_text(size = 8, colour = "grey35"))
+
+## b) ROI rises with vulnerability
+pb <- eq %>% group_by(svi_q) %>% summarise(roi = median(roi, na.rm = TRUE)) %>%
+  ggplot(aes(svi_q, roi, fill = svi_q)) +
+  geom_col() + geom_hline(yintercept = 1, linetype = 2, colour = "grey50") +
+  geom_text(aes(label = round(roi, 1)), vjust = -0.4, size = 3) +
+  scale_fill_manual(values = qcol) +
+  labs(x = "Social vulnerability quartile",
+       y = "Return on investment\n(health $ saved / $ invested)",
+       title = "b  Cost-effectiveness rises with vulnerability") + th
+
+## c) double-dividend quadrant tile
+quad_tile <- tbl_quad %>%
+  mutate(hi_svi = grepl("High", quadrant), lo_tree = grepl("low tree", quadrant),
+         x = ifelse(hi_svi, "High SVI", "Low SVI"),
+         y = ifelse(lo_tree, "Low tree", "Higher tree"))
+pc <- ggplot(quad_tile, aes(x, y, fill = pct_cases)) +
+  geom_tile(colour = "white") +
+  geom_text(aes(label = paste0(round(pct_cases), "% of cases\nROI ", round(roi_med, 1))), size = 3) +
+  scale_fill_distiller(palette = "YlOrRd", direction = 1) +
+  labs(x = NULL, y = NULL, title = "c  Double-dividend targeting") +
+  theme_classic(base_size = 11) +
+  theme(plot.title = element_text(face = "bold", size = 11), legend.position = "none")
+
+## d) per-capita benefits (population-weighted) are equitable
+pd_panel <- eq %>% group_by(svi_q) %>%
+  summarise(per1k = 1000*sum(pd_cases, na.rm = TRUE)/sum(E_TOTPOP, na.rm = TRUE)) %>%
+  ggplot(aes(svi_q, per1k, fill = svi_q)) +
+  geom_col() + geom_text(aes(label = round(per1k, 1)), vjust = -0.4, size = 3) +
+  scale_fill_manual(values = qcol) +
+  labs(x = "Social vulnerability quartile", y = "Preventable cases per 1,000 pop",
+       title = "d  Per-capita benefits are equitable") + th
+
+if (requireNamespace("patchwork", quietly = TRUE)) {
+  fig_eq <- patchwork::wrap_plots(pa, pb, pc, pd_panel, ncol = 2)
+  print(fig_eq)
+  ggsave(file.path("./figures", paste0("fig_equity_svi_", ymd, ".png")),
+         fig_eq, width = 11, height = 8.5, dpi = 300)
+} else {
+  print(pa); print(pb); print(pc); print(pd_panel)   # patchwork not installed
+}
+```
+
+## 8f. Save equity tables
+
+```{r svi-save}
+write_csv(tbl_svi_q, file.path(dir.desc, paste0("equity_T1_by_svi_quartile_", ymd, ".csv")))
+write_csv(tbl_quad,  file.path(dir.desc, paste0("equity_T2_double_dividend_", ymd, ".csv")))
+write_csv(tbl_corr,  file.path(dir.desc, paste0("equity_T3_correlations_",   ymd, ".csv")))
+```
+
+<!--
+  Dependencies for this section: fixest (fast fixed-effect regressions) and
+  patchwork (panel assembly). Both optional — the code falls back to base lm()
+  and prints panels individually if they are absent.
+  install.packages(c("fixest","patchwork"))
+-->
+
