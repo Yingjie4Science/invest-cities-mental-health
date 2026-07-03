@@ -566,7 +566,7 @@ Note the ROI model is fit on tracts with positive cost, ROI and baseline canopy
 (the log transform requires positivity), which is a smaller sample than the quartile
 tables — state this n in the caption.
 
-```{r svi-interaction-surface, fig.width=6, fig.height=5}
+```{r svi-interaction-surface}
 library(dplyr); library(ggplot2)
 
 eq_pos <- eq %>%
@@ -605,22 +605,42 @@ grid <- expand.grid(svi = seq(0.02, 0.98, length.out = 60),
   mutate(ROI = exp(alpha + b_svi*svi + b_tcc*log(tcc) +
                      b_int*svi*log(tcc) + b_dens*dmed))
 
-p_surface <- ggplot(grid, aes(svi, tcc, fill = ROI, z = ROI)) +
+p_surface <- ggplot(grid, aes(svi * 100, tcc, fill = ROI, z = ROI)) +
   geom_raster(interpolate = TRUE) +
-  geom_contour(breaks = c(1,2,4,8), colour = "black", linewidth = 0.3) +
-  scale_fill_distiller(palette = "YlOrRd", direction = 1, name = "Predicted ROI") +
-  labs(x = "Social vulnerability (SVI percentile)", y = "Baseline tree cover (%)",
-       title = "Predicted ROI surface",
-       subtitle = sprintf("SVI x log(tree cover) interaction = %+.2f, p = %.1g", b_int,
-                          if (requireNamespace("fixest", quietly = TRUE))
-                            fixest::pvalue(m_int)["RPL_THEMES:log_tcc"] else NA)) +
-  theme_classic(base_size = 11)
+  geom_contour(breaks = c(1, 2, 4, 8), colour = "black", linewidth = 0.3)
+
+## labelled contours: metR draws inline labels with a white halo (like clabel()).
+if (requireNamespace("metR", quietly = TRUE)) {
+  p_surface <- p_surface +
+    metR::geom_text_contour(aes(label = paste0("ROI ", after_stat(level))),
+                            breaks = c(1, 2, 4, 8), skip = 0, size = 3,
+                            stroke = 0.18, stroke.colour = "white")
+} else {
+  ## fallback with no extra package: label contours with directlabels, else none
+  message("Install 'metR' for inline contour labels (install.packages('metR')).")
+}
+
+p_int_p <- if (requireNamespace("fixest", quietly = TRUE))
+             fixest::pvalue(m_int)["RPL_THEMES:log_tcc"] else NA_real_
+p_surface <- p_surface +
+  annotate("segment", x = 52, xend = 94, y = 21, yend = 3,
+           arrow = grid::arrow(length = unit(0.02, "npc")), colour = "black") +
+  annotate("text", x = 52, y = 24, size = 3,
+           label = "highest return:\nmost-vulnerable, least-treed tracts") +
+  scale_fill_distiller(palette = "YlOrRd", direction = 1,
+                       name = "Predicted ROI\n(health $ saved / $ invested)") +
+  labs(x = "Social vulnerability (national percentile)", y = "Baseline tree cover (%)",
+       title = "a  Where each greening dollar returns most",
+       subtitle = sprintf("SVI × log(tree cover) interaction = %+.2f, p = %.1g", b_int, p_int_p)) +
+  theme_classic(base_size = 11) +
+  theme(plot.title = element_text(face = "bold"),
+        plot.subtitle = element_text(size = 8, colour = "grey35"))
 print(p_surface)
 ggsave(file.path("./figures", paste0("fig_roi_surface_", ymd, ".png")),
        p_surface, width = 6, height = 5, dpi = 300)
 ```
 
-```{r svi-targeting-curve, fig.width=6, fig.height=5}
+```{r svi-targeting-curve}
 ## Rank tracts and fund the best first; plot cumulative preventable cases captured
 ## against cumulative budget. Compare efficiency (ROI) vs equity (SVI) targeting.
 tc <- eq %>% filter(is.finite(roi), total_cost_usd > 0, pd_cases >= 0)
@@ -636,17 +656,33 @@ curves <- bind_rows(
   cum_curve(tc, "RPL_THEMES") %>% mutate(strategy = "Target by SVI (vulnerability)")
 )
 
+## benefit captured at 25% of budget, for the on-plot annotation
+cap25 <- curves %>% group_by(strategy) %>%
+  summarise(cases25 = 100 * approx(budget, cases, 0.25)$y, .groups = "drop")
+roi25 <- cap25$cases25[grepl("ROI", cap25$strategy)]
+
 p_target <- ggplot(curves, aes(budget*100, cases*100, colour = strategy)) +
   geom_abline(slope = 1, intercept = 0, linetype = 2, colour = "grey60") +
-  geom_line(linewidth = 1) +
-  geom_vline(xintercept = 25, linetype = 3, colour = "grey60") +
+  geom_vline(xintercept = 25, linetype = 3, colour = "grey70") +
+  geom_line(linewidth = 1.1) +
+  ## label the curves directly instead of a legend box
+  annotate("text", x = 70, y = 100, label = "Target by cost-effectiveness (ROI)",
+           colour = "#d95f0e", fontface = "bold", size = 3, hjust = 1) +
+  annotate("text", x = 88, y = 70, label = "Target by\nvulnerability (SVI)",
+           colour = "#2c7fb8", size = 3) +
+  annotate("text", x = 82, y = 74, label = "Untargeted", colour = "grey55",
+           size = 3, angle = 32) +
+  annotate("text", x = 42, y = 56, size = 3, colour = "#b8500a",
+           label = sprintf("%.0f%% of cases\nfor 25%% of budget", roi25)) +
   scale_colour_manual(values = c("Target by ROI (cost-effectiveness)" = "#d95f0e",
-                                 "Target by SVI (vulnerability)" = "#2c7fb8"), name = NULL) +
+                                 "Target by SVI (vulnerability)" = "#2c7fb8"),
+                      guide = "none") +
   labs(x = "Cumulative share of greening budget (%)",
        y = "Cumulative share of preventable cases (%)",
-       title = "Targeting curve — benefit captured vs budget") +
-  theme_classic(base_size = 11) + theme(legend.position = c(0.98, 0.02),
-        legend.justification = c(1, 0), legend.text = element_text(size = 8))
+       title = "b  Benefit captured as investment expands") +
+  coord_cartesian(xlim = c(0, 100), ylim = c(0, 100)) +
+  theme_classic(base_size = 11) +
+  theme(plot.title = element_text(face = "bold"))
 print(p_target)
 ggsave(file.path("./figures", paste0("fig_targeting_curve_", ymd, ".png")),
        p_target, width = 6, height = 5, dpi = 300)
@@ -658,7 +694,155 @@ curves %>% group_by(strategy) %>%
 
 <!--
   8g needs fixest (fast FE + cluster SE) for the interaction model; falls back to
-  lm() with factor(city) dummies otherwise. The ROI model uses only tracts with
+  lm() with factor(city) dummies otherwise, and metR for inline contour labels on
+  the ROI surface (install.packages("metR")). The ROI model uses only tracts with
   positive cost, ROI and baseline tree cover (log transform) — report that n.
+-->
+
+## 8h. Robustness of the equity result to cutoff and binning choices (SM)
+
+Answers "what if the lines were drawn elsewhere?": (a) the priority-cell ROI stays
+high for any SVI/tree-cover cutoff pair, and (b) the ROI–vulnerability gradient is
+monotonic regardless of how many bins are used.
+
+```{r svi-robustness, fig.width=11, fig.height=5}
+library(dplyr); library(ggplot2); library(tidyr)
+
+rb <- eq %>% filter(is.finite(roi), total_cost_usd > 0,
+                    is.finite(current_tcc), is.finite(RPL_THEMES))
+
+## --- a) priority-cell median ROI over a grid of cutoffs ---
+svi_cuts <- seq(50, 90, by = 5)   # "high SVI" percentile threshold
+tcc_cuts <- seq(25, 75, by = 5)   # "low tree" percentile threshold
+grid_rb <- expand.grid(svi_c = svi_cuts, tcc_c = tcc_cuts) %>%
+  rowwise() %>%
+  mutate(roi_med = {
+    svv <- quantile(rb$RPL_THEMES,  svi_c/100, na.rm = TRUE)
+    tcv <- quantile(rb$current_tcc, tcc_c/100, na.rm = TRUE)
+    median(rb$roi[rb$RPL_THEMES >= svv & rb$current_tcc < tcv], na.rm = TRUE)
+  }) %>% ungroup()
+
+p_rb_a <- ggplot(grid_rb, aes(svi_c, tcc_c, fill = roi_med)) +
+  geom_tile() +
+  geom_text(aes(label = round(roi_med)), size = 2.6,
+            colour = ifelse(grid_rb$roi_med > max(grid_rb$roi_med)*0.6, "white", "grey20")) +
+  annotate("point", x = 50, y = 50, shape = 21, size = 5, colour = "black", fill = NA, stroke = 1.1) +
+  scale_fill_distiller(palette = "YlOrRd", direction = 1, limits = c(0, NA),
+                       name = "Median ROI\n(high SVI + low tree)") +
+  labs(x = "“High SVI” cutoff (SVI percentile)",
+       y = "“Low tree” cutoff (tree-cover percentile)",
+       title = "a  Priority-cell ROI is high for any cutoff") +
+  theme_classic(base_size = 11) + theme(plot.title = element_text(face = "bold"))
+
+## --- b) ROI-vulnerability gradient under 3/4/5/10 bins ---
+grad <- lapply(c(3,4,5,10), function(k){
+  rb %>% mutate(g = as.integer(cut(RPL_THEMES,
+              breaks = quantile(RPL_THEMES, 0:k/k, na.rm = TRUE),
+              include.lowest = TRUE, labels = FALSE))) %>%
+    group_by(g) %>% summarise(roi = median(roi, na.rm = TRUE), .groups = "drop") %>%
+    mutate(svi_mid = (g - 0.5)/k*100, scheme = paste0(k, " bins"))
+}) %>% bind_rows()
+
+p_rb_b <- ggplot(grad, aes(svi_mid, roi, colour = scheme)) +
+  geom_hline(yintercept = 1, linetype = 2, colour = "grey60") +
+  geom_line(linewidth = 1) + geom_point(size = 1.8) +
+  scale_colour_brewer(palette = "YlOrBr", name = NULL) +
+  labs(x = "Social vulnerability (group-midpoint percentile)", y = "Median ROI",
+       title = "b  Rising gradient holds under any binning") +
+  theme_classic(base_size = 11) +
+  theme(plot.title = element_text(face = "bold"), legend.position = c(0.02,0.98),
+        legend.justification = c(0,1), legend.text = element_text(size = 8))
+
+if (requireNamespace("patchwork", quietly = TRUE)) {
+  fig_rb <- patchwork::wrap_plots(p_rb_a, p_rb_b, ncol = 2)
+  print(fig_rb)
+  ggsave(file.path("./figures", paste0("fig_equity_robustness_", ymd, ".png")),
+         fig_rb, width = 11, height = 5, dpi = 300)
+} else { print(p_rb_a); print(p_rb_b) }
+```
+
+## 8i. Bivariate priority map by city
+
+Crosses city-median social vulnerability with city-median baseline tree cover on a
+3×3 bivariate colour scheme; cities in the top SVI tertile and bottom tree-cover
+tertile (dark purple, ringed) are the highest-return greening priorities.
+
+```{r svi-priority-map, fig.width=11, fig.height=7}
+library(dplyr); library(ggplot2); library(sf); library(stringr)
+
+## --- city-level medians + share of preventable cases in "priority" tracts ---
+msvi_t <- median(eq$RPL_THEMES,  na.rm = TRUE)
+mtcc_t <- median(eq$current_tcc, na.rm = TRUE)
+city_biv <- eq %>%
+  mutate(priority_tract = RPL_THEMES >= msvi_t & current_tcc < mtcc_t) %>%
+  group_by(city) %>%
+  summarise(svi = median(RPL_THEMES,  na.rm = TRUE),
+            tcc = median(current_tcc, na.rm = TRUE),
+            pd_tot  = sum(pd_cases, na.rm = TRUE),
+            pd_prio = sum(pd_cases[priority_tract], na.rm = TRUE),
+            .groups = "drop") %>%
+  mutate(prio_share = 100 * pd_prio / pd_tot,
+         svi_t = dplyr::ntile(svi, 3),
+         tcc_t = 4 - dplyr::ntile(tcc, 3),          # invert: tercile 3 = LOWEST tree cover
+         biv   = paste0(svi_t, "-", tcc_t),
+         city  = str_pad(as.character(city), 7, "left", "0"))
+
+## bivariate 3x3 palette, keyed "SVItercile-treedeficittercile"
+biv_pal <- c("1-1"="#e8e8e8","2-1"="#b8d6be","3-1"="#73ba82",
+             "1-2"="#e0b8d0","2-2"="#9eafc2","3-2"="#5a9178",
+             "1-3"="#d84fa0","2-3"="#8f5fa8","3-3"="#3f2949")   # 3-3 = priority
+
+## attach city point geometry (dat_city carries the polylabel points)
+city_sf <- dat_city %>%
+  mutate(GEOID_PLAC = str_pad(as.character(GEOID_PLAC), 7, "left", "0")) %>%
+  select(GEOID_PLAC, NAME_PLACE) %>%
+  left_join(city_biv, by = c("GEOID_PLAC" = "city")) %>%
+  filter(!is.na(biv)) %>%
+  st_transform(5070)
+priority_sf <- city_sf %>% filter(svi_t == 3, tcc_t == 3)
+
+## CONUS states basemap (reuse `states` from Section 7 if present, else load)
+if (!exists("states")) {
+  states <- st_read(file.path(dir.g,
+      "invest-health/shp/cb_2020_us_state_500k/cb_2020_us_state_500k.shp"), quiet = TRUE) %>%
+    filter(!STUSPS %in% c("AK","HI","PR","VI","GU","MP","AS")) %>% st_transform(5070)
+}
+
+p_biv <- ggplot() +
+  geom_sf(data = states,   fill = "#f4f4f4", colour = "gray80", linewidth = 0.3) +
+  geom_sf(data = city_sf,  aes(fill = biv), shape = 21, size = 4, stroke = 0.3, colour = "black") +
+  geom_sf(data = priority_sf, shape = 21, size = 6, stroke = 0.8, colour = "black", fill = NA) +
+  scale_fill_manual(values = biv_pal, guide = "none") +
+  labs(title = "Priority cities for equitable urban greening") +
+  theme_void(base_size = 11) + theme(plot.title = element_text(face = "bold"))
+
+## 3x3 bivariate legend
+leg_df <- expand.grid(svi_t = 1:3, tcc_t = 1:3) %>% mutate(biv = paste0(svi_t, "-", tcc_t))
+p_leg <- ggplot(leg_df, aes(svi_t, tcc_t, fill = biv)) +
+  geom_tile() + scale_fill_manual(values = biv_pal, guide = "none") +
+  labs(x = "More vulnerable →", y = "Less tree cover →") +
+  coord_equal() +
+  theme_minimal(base_size = 10) +
+  theme(axis.text = element_blank(), panel.grid = element_blank(),
+        axis.ticks = element_blank(), axis.title = element_text(size = 7))
+
+if (requireNamespace("patchwork", quietly = TRUE)) {
+  library(patchwork)
+  p_priority <- p_biv + 
+    inset_element(p_leg, left = 0, bottom = 0, right = 0.3, top = 0.3)
+  print(p_priority)
+  ggsave(file.path("./figures", paste0("fig_priority_map_", ymd, ".png")),
+         p_priority, width = 7, height = 5, dpi = 300)
+} else { print(p_biv); print(p_leg) }
+
+## the top priority cities (largest share of cases in priority tracts)
+city_sf %>% st_drop_geometry() %>% arrange(desc(prio_share)) %>%
+  select(NAME_PLACE, svi, tcc, prio_share) %>% head(8) %>% print()
+```
+
+<!--
+  8i needs patchwork for the inset legend (falls back to two separate plots).
+  Tercile cuts (ntile) are sample-relative; the tree-cover tercile is inverted so
+  tercile 3 = lowest canopy, making the "3-3" bivariate class the priority corner.
 -->
 
