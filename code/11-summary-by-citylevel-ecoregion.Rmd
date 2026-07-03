@@ -557,3 +557,108 @@ write_csv(tbl_corr,  file.path(dir.desc, paste0("equity_T3_correlations_",   ymd
   install.packages(c("fixest","patchwork"))
 -->
 
+## 8g. Continuous alternatives to the median-split quadrant
+
+The 2×2 in panel 8e-c relies on arbitrary median cutoffs. These two views avoid
+that: (i) a continuous SVI × baseline-tree-cover interaction model with a predicted-
+ROI surface, and (ii) a targeting curve showing benefit captured per unit of budget.
+Note the ROI model is fit on tracts with positive cost, ROI and baseline canopy
+(the log transform requires positivity), which is a smaller sample than the quartile
+tables — state this n in the caption.
+
+```{r svi-interaction-surface, fig.width=6, fig.height=5}
+library(dplyr); library(ggplot2)
+
+eq_pos <- eq %>%
+  filter(is.finite(roi), roi > 0, is.finite(pop_dens), pop_dens > 0, current_tcc > 0) %>%
+  mutate(log_roi = log(roi), log_tcc = log(current_tcc), log_dens = log(pop_dens))
+
+## SVI x log(tree cover) interaction, city fixed effects, cluster-robust SE
+if (requireNamespace("fixest", quietly = TRUE)) {
+  m_int <- fixest::feols(log_roi ~ RPL_THEMES * log_tcc + log_dens | city,
+                         data = eq_pos, cluster = ~ city)
+  print(summary(m_int))
+  b <- coef(m_int)
+  b_svi <- b["RPL_THEMES"]; b_tcc <- b["log_tcc"]
+  b_int <- b["RPL_THEMES:log_tcc"]; b_dens <- b["log_dens"]
+} else {
+  m_int <- lm(log_roi ~ RPL_THEMES * log_tcc + log_dens + factor(city), data = eq_pos)
+  b <- coef(m_int)
+  b_svi <- b["RPL_THEMES"]; b_tcc <- b["log_tcc"]
+  b_int <- b["RPL_THEMES:log_tcc"]; b_dens <- b["log_dens"]
+}
+
+## marginal effect of SVI on log ROI across the tree-cover range (interaction read-out)
+tcc_grid <- quantile(eq_pos$current_tcc, c(.1,.25,.5,.75,.9))
+me_svi <- tibble(tree_cover = tcc_grid, dlogROI_dSVI = b_svi + b_int * log(tcc_grid))
+print(me_svi)
+
+## predicted-ROI surface. City FE absorbed, so anchor the level with the mean
+## residual intercept (avg city effect) and hold density at its median.
+lin  <- b_svi*eq_pos$RPL_THEMES + b_tcc*eq_pos$log_tcc +
+        b_int*eq_pos$RPL_THEMES*eq_pos$log_tcc + b_dens*eq_pos$log_dens
+alpha <- mean(eq_pos$log_roi - lin)
+dmed  <- log(median(eq_pos$pop_dens))
+
+grid <- expand.grid(svi = seq(0.02, 0.98, length.out = 60),
+                    tcc = seq(1, 30, length.out = 60)) %>%
+  mutate(ROI = exp(alpha + b_svi*svi + b_tcc*log(tcc) +
+                     b_int*svi*log(tcc) + b_dens*dmed))
+
+p_surface <- ggplot(grid, aes(svi, tcc, fill = ROI, z = ROI)) +
+  geom_raster(interpolate = TRUE) +
+  geom_contour(breaks = c(1,2,4,8), colour = "black", linewidth = 0.3) +
+  scale_fill_distiller(palette = "YlOrRd", direction = 1, name = "Predicted ROI") +
+  labs(x = "Social vulnerability (SVI percentile)", y = "Baseline tree cover (%)",
+       title = "Predicted ROI surface",
+       subtitle = sprintf("SVI x log(tree cover) interaction = %+.2f, p = %.1g", b_int,
+                          if (requireNamespace("fixest", quietly = TRUE))
+                            fixest::pvalue(m_int)["RPL_THEMES:log_tcc"] else NA)) +
+  theme_classic(base_size = 11)
+print(p_surface)
+ggsave(file.path("./figures", paste0("fig_roi_surface_", ymd, ".png")),
+       p_surface, width = 6, height = 5, dpi = 300)
+```
+
+```{r svi-targeting-curve, fig.width=6, fig.height=5}
+## Rank tracts and fund the best first; plot cumulative preventable cases captured
+## against cumulative budget. Compare efficiency (ROI) vs equity (SVI) targeting.
+tc <- eq %>% filter(is.finite(roi), total_cost_usd > 0, pd_cases >= 0)
+
+cum_curve <- function(df, by, desc = TRUE) {
+  s <- df %>% arrange(if (desc) dplyr::desc(.data[[by]]) else .data[[by]])
+  tibble(budget = cumsum(s$total_cost_usd) / sum(s$total_cost_usd),
+         cases  = cumsum(s$pd_cases)       / sum(s$pd_cases),
+         strategy = by)
+}
+curves <- bind_rows(
+  cum_curve(tc, "roi")        %>% mutate(strategy = "Target by ROI (cost-effectiveness)"),
+  cum_curve(tc, "RPL_THEMES") %>% mutate(strategy = "Target by SVI (vulnerability)")
+)
+
+p_target <- ggplot(curves, aes(budget*100, cases*100, colour = strategy)) +
+  geom_abline(slope = 1, intercept = 0, linetype = 2, colour = "grey60") +
+  geom_line(linewidth = 1) +
+  geom_vline(xintercept = 25, linetype = 3, colour = "grey60") +
+  scale_colour_manual(values = c("Target by ROI (cost-effectiveness)" = "#d95f0e",
+                                 "Target by SVI (vulnerability)" = "#2c7fb8"), name = NULL) +
+  labs(x = "Cumulative share of greening budget (%)",
+       y = "Cumulative share of preventable cases (%)",
+       title = "Targeting curve — benefit captured vs budget") +
+  theme_classic(base_size = 11) + theme(legend.position = c(0.98, 0.02),
+        legend.justification = c(1, 0), legend.text = element_text(size = 8))
+print(p_target)
+ggsave(file.path("./figures", paste0("fig_targeting_curve_", ymd, ".png")),
+       p_target, width = 6, height = 5, dpi = 300)
+
+## headline number: benefit captured at 25% of budget
+curves %>% group_by(strategy) %>%
+  summarise(cases_at_25pct_budget = round(100 * approx(budget, cases, 0.25)$y, 0))
+```
+
+<!--
+  8g needs fixest (fast FE + cluster SE) for the interaction model; falls back to
+  lm() with factor(city) dummies otherwise. The ROI model uses only tracts with
+  positive cost, ROI and baseline tree cover (log transform) — report that n.
+-->
+
