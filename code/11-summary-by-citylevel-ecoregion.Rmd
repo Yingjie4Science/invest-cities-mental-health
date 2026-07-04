@@ -73,7 +73,7 @@ f_eco <- file.path(dir.g, 'invest-health/shp/us_eco_l3/NA_CEC_Eco_Level3/NA_CEC_
 
 ## 0b. (Optional) Rebuild `dat_city` if running standalone
 
-```{r rebuild-dat-city, eval=FALSE}
+```{r rebuild-dat-city}
 ## --- model output (tract level) ---
 f <- file.path(dir.500,
   'Cost_NDVI_TCCAdjusted_Monotonic_V1/pct10/PD_Results/results_with_pd_v1_pct10_a_20260623_154121.csv')
@@ -607,13 +607,13 @@ grid <- expand.grid(svi = seq(0.02, 0.98, length.out = 60),
 
 p_surface <- ggplot(grid, aes(svi * 100, tcc, fill = ROI, z = ROI)) +
   geom_raster(interpolate = TRUE) +
-  geom_contour(breaks = c(1, 2, 4, 8), colour = "black", linewidth = 0.3)
+  geom_contour(breaks = c(1, 2, 4, 8), colour = "black", linewidth = 0.3, linetype = 'dashed')
 
 ## labelled contours: metR draws inline labels with a white halo (like clabel()).
 if (requireNamespace("metR", quietly = TRUE)) {
   p_surface <- p_surface +
     metR::geom_text_contour(aes(label = paste0("ROI ", after_stat(level))),
-                            breaks = c(1, 2, 4, 8), skip = 0, size = 3,
+                            breaks = c(1, 2, 4, 8), skip = 0, size = 2,
                             stroke = 0.18, stroke.colour = "white")
 } else {
   ## fallback with no extra package: label contours with directlabels, else none
@@ -623,22 +623,35 @@ if (requireNamespace("metR", quietly = TRUE)) {
 p_int_p <- if (requireNamespace("fixest", quietly = TRUE))
              fixest::pvalue(m_int)["RPL_THEMES:log_tcc"] else NA_real_
 p_surface <- p_surface +
-  annotate("segment", x = 52, xend = 94, y = 21, yend = 3,
-           arrow = grid::arrow(length = unit(0.02, "npc")), colour = "black") +
-  annotate("text", x = 52, y = 24, size = 3,
-           label = "highest return:\nmost-vulnerable, least-treed tracts") +
+  annotate("segment", x = 52, xend = 94, y = 8, yend = 2, 
+           arrow = grid::arrow(length = unit(0.02, "npc")), 
+           linewidth = 0.3, colour = "gray40") +
+  annotate("text", x = 52, y = 8+2, size = 3, colour = "gray40", fontface = "italic",
+           label = "Highest return:\nmost-vulnerable, least-treed tracts") +
   scale_fill_distiller(palette = "YlOrRd", direction = 1,
-                       name = "Predicted ROI\n(health $ saved / $ invested)") +
-  labs(x = "Social vulnerability (national percentile)", y = "Baseline tree cover (%)",
+                       name = "Predicted ROI\n(health $ saved\nper $ invested)") +
+  labs(x = "Social vulnerability (national percentile)", 
+       y = "Baseline tree cover (%)",
        title = "a  Where each greening dollar returns most",
        subtitle = sprintf("SVI × log(tree cover) interaction = %+.2f, p = %.1g", b_int, p_int_p)) +
-  theme_classic(base_size = 11) +
-  theme(plot.title = element_text(face = "bold"),
+  theme_classic(base_size = 10) +
+  theme(legend.position = c(0.2, 0.7),
+        legend.title = element_text(size = 8),
+        legend.text = element_text(size = 7),
+        legend.background = element_rect(
+          # fill = "transparent", 
+          fill = scales::alpha("white", 0.6), 
+          color = NA), # fill = "transparent"
+        #legend.key.width = unit(0.5, "cm"),
+        #legend.key.height = unit(0.5, "cm"),
+        legend.key.size = unit(0.4, "cm"),
+        plot.title = element_text(face = "bold", size = 10),
         plot.subtitle = element_text(size = 8, colour = "grey35"))
 print(p_surface)
 ggsave(file.path("./figures", paste0("fig_roi_surface_", ymd, ".png")),
-       p_surface, width = 6, height = 5, dpi = 300)
+       p_surface, width = 4, height = 5, dpi = 300)
 ```
+
 
 ```{r svi-targeting-curve}
 ## Rank tracts and fund the best first; plot cumulative preventable cases captured
@@ -660,20 +673,31 @@ curves <- bind_rows(
 cap25 <- curves %>% group_by(strategy) %>%
   summarise(cases25 = 100 * approx(budget, cases, 0.25)$y, .groups = "drop")
 roi25 <- cap25$cases25[grepl("ROI", cap25$strategy)]
+svi25 <- cap25$cases25[grepl("SVI", cap25$strategy)]
 
 p_target <- ggplot(curves, aes(budget*100, cases*100, colour = strategy)) +
+  ## shaded lower triangle (region below the untargeted diagonal)
+  annotate("polygon", x = c(0, 100, 100), y = c(0, 0, 100),
+           fill = "grey92", colour = NA) +
   geom_abline(slope = 1, intercept = 0, linetype = 2, colour = "grey60") +
   geom_vline(xintercept = 25, linetype = 3, colour = "grey70") +
-  geom_line(linewidth = 1.1) +
+  geom_line(linewidth = 0.8) +
+  ## markers showing benefit captured at 25% of budget
+  annotate("point", x = 25, y = roi25, colour = "#d95f0e", size = 2.4) +
+  annotate("point", x = 25, y = svi25, colour = "#2c7fb8", size = 2.4) +
   ## label the curves directly instead of a legend box
-  annotate("text", x = 70, y = 100, label = "Target by cost-effectiveness (ROI)",
-           colour = "#d95f0e", fontface = "bold", size = 3, hjust = 1) +
-  annotate("text", x = 88, y = 70, label = "Target by\nvulnerability (SVI)",
-           colour = "#2c7fb8", size = 3) +
-  annotate("text", x = 82, y = 74, label = "Untargeted", colour = "grey55",
-           size = 3, angle = 32) +
-  annotate("text", x = 42, y = 56, size = 3, colour = "#b8500a",
+  annotate("text", x = 70, y = 102, label = "Target by cost-effectiveness (ROI)",
+           colour = "#d95f0e", fontface = "bold", size = 2.5, angle = 0) +
+  annotate("text", x = 60, y = 80, label = "Target by vulnerability (SVI)",
+           colour = "#2c7fb8", fontface = "bold", size = 2.5, angle = 40) +
+  annotate("text", x = 50, y = 45, label = "Untargeted", 
+           colour = "grey55",  fontface = "bold", size = 2.5, angle = 45) +
+  annotate("text", x = 12, y = ceiling(roi25)+6, 
+           size = 2.5, colour = "#b8500a", fontface = "italic", 
            label = sprintf("%.0f%% of cases\nfor 25%% of budget", roi25)) +
+  annotate("text", x = 12, y = ceiling(svi25)+6, 
+           size = 2.5, colour = "#2c7fb8", fontface = "italic", 
+           label = sprintf("%.0f%% of cases\nfor 25%% of budget", svi25)) +
   scale_colour_manual(values = c("Target by ROI (cost-effectiveness)" = "#d95f0e",
                                  "Target by SVI (vulnerability)" = "#2c7fb8"),
                       guide = "none") +
@@ -681,16 +705,30 @@ p_target <- ggplot(curves, aes(budget*100, cases*100, colour = strategy)) +
        y = "Cumulative share of preventable cases (%)",
        title = "b  Benefit captured as investment expands") +
   coord_cartesian(xlim = c(0, 100), ylim = c(0, 100)) +
-  theme_classic(base_size = 11) +
-  theme(plot.title = element_text(face = "bold"))
+  theme_classic(base_size = 10) +
+  theme(plot.title = element_text(face = "bold", size = 10))
 print(p_target)
 ggsave(file.path("./figures", paste0("fig_targeting_curve_", ymd, ".png")),
-       p_target, width = 6, height = 5, dpi = 300)
+       p_target, width = 4, height = 5, dpi = 300)
+```
+
+
+```{r combine figures}
+## --- combine the two panels into one figure (a: surface, b: targeting) ---
+if (requireNamespace("patchwork", quietly = TRUE)) {
+  fig_targeting <- patchwork::wrap_plots(p_surface, p_target, ncol = 2)
+  print(fig_targeting)
+  ggsave(file.path("./figures", paste0("fig_equity_targeting_", ymd, ".png")),
+         fig_targeting, width = 7, height = 4, dpi = 300)
+} else {
+  message("Install 'patchwork' to combine the panels (install.packages('patchwork')).")
+}
 
 ## headline number: benefit captured at 25% of budget
 curves %>% group_by(strategy) %>%
   summarise(cases_at_25pct_budget = round(100 * approx(budget, cases, 0.25)$y, 0))
 ```
+
 
 <!--
   8g needs fixest (fast FE + cluster SE) for the interaction model; falls back to
@@ -820,6 +858,8 @@ p_biv <- ggplot() +
 leg_df <- expand.grid(svi_t = 1:3, tcc_t = 1:3) %>% mutate(biv = paste0(svi_t, "-", tcc_t))
 p_leg <- ggplot(leg_df, aes(svi_t, tcc_t, fill = biv)) +
   geom_tile() + scale_fill_manual(values = biv_pal, guide = "none") +
+  ## label the priority corner (top-right: SVI tercile 3, lowest-tree tercile 3)
+  annotate("text", x = 3, y = 3, label = "priority", colour = "white", size = 2.3) +
   labs(x = "More vulnerable →", y = "Less tree cover →") +
   coord_equal() +
   theme_minimal(base_size = 10) +
