@@ -830,13 +830,14 @@ biv_pal <- c("1-1"="#e8e8e8","2-1"="#b8d6be","3-1"="#73ba82",
              "1-2"="#e0b8d0","2-2"="#9eafc2","3-2"="#5a9178",
              "1-3"="#d84fa0","2-3"="#8f5fa8","3-3"="#3f2949")   # 3-3 = priority
 
-## attach city point geometry (dat_city carries the polylabel points)
+## attach city point geometry + STUSPS (dat_city carries the polylabel points)
 city_sf <- dat_city %>%
   mutate(GEOID_PLAC = str_pad(as.character(GEOID_PLAC), 7, "left", "0")) %>%
-  select(GEOID_PLAC, NAME_PLACE) %>%
+  select(GEOID_PLAC, NAME_PLACE, STUSPS) %>%
   left_join(city_biv, by = c("GEOID_PLAC" = "city")) %>%
   filter(!is.na(biv)) %>%
-  st_transform(5070)
+  st_transform(5070) %>%
+  mutate(X = st_coordinates(.)[,1], Y = st_coordinates(.)[,2])
 priority_sf <- city_sf %>% filter(svi_t == 3, tcc_t == 3)
 
 ## CONUS states basemap (reuse `states` from Section 7 if present, else load)
@@ -846,11 +847,46 @@ if (!exists("states")) {
     filter(!STUSPS %in% c("AK","HI","PR","VI","GU","MP","AS")) %>% st_transform(5070)
 }
 
-p_biv <- ggplot() +
-  geom_sf(data = states,   fill = "#f4f4f4", colour = "gray80", linewidth = 0.3) +
-  geom_sf(data = city_sf,  aes(fill = biv), shape = 21, size = 4, stroke = 0.3, colour = "black") +
-  geom_sf(data = priority_sf, shape = 21, size = 6, stroke = 0.8, colour = "black", fill = NA) +
+## --- dense metro clusters to magnify (name|state disambiguates e.g. Glendale) ---
+clusters <- list(
+  "1. Greater Los Angeles" = c("Los Angeles|CA","Long Beach|CA","Anaheim|CA","Santa Ana|CA","Irvine|CA","Glendale|CA","Riverside|CA","San Bernardino|CA","Pomona|CA","Ontario|CA","Fontana|CA"),
+  "2. Phoenix metro"       = c("Phoenix|AZ","Mesa|AZ","Chandler|AZ","Gilbert|AZ","Glendale|AZ","Scottsdale|AZ","Tempe|AZ","Peoria|AZ"),
+  "3. Dallas-Fort Worth"   = c("Dallas|TX","Fort Worth|TX","Arlington|TX","Plano|TX","Irving|TX","Garland|TX","Grand Prairie|TX","Mesquite|TX"),
+  "4. New York metro"      = c("New York|NY","Yonkers|NY","Newark|NJ","Jersey City|NJ","Paterson|NJ","Elizabeth|NJ"))
+city_sf$key <- paste(city_sf$NAME_PLACE, city_sf$STUSPS, sep = "|")
+
+bbox_of <- function(keys) {
+  sub <- city_sf[city_sf$key %in% keys, ]
+  px <- diff(range(sub$X))*0.30 + 18000; 
+  py <- diff(range(sub$Y))*0.30 + 18000
+  c(min(sub$X)-px, max(sub$X)+px, min(sub$Y)-py, max(sub$Y)+py)  # xmin,xmax,ymin,ymax
+}
+boxes <- lapply(clusters, bbox_of)
+
+## label only priority cities that are NOT inside a zoom box (avoids duplicate labels)
+in_any_box <- function(x, y) any(vapply(boxes, function(b) x>=b[1]&x<=b[2]&y>=b[3]&y<=b[4], logical(1)))
+iso_sf <- priority_sf[!mapply(in_any_box, priority_sf$X, priority_sf$Y), ]
+
+## rectangles for the main map
+box_df <- do.call(rbind, Map(function(nm, b)
+  data.frame(nm = nm, xmin = b[1], xmax = b[2], ymin = b[3], ymax = b[4]),
+  names(boxes), boxes))
+box_df$num <- sub("\\..*", "", box_df$nm)
+
+## --- main map ---
+p_main <- ggplot() +
+  geom_sf(data = states, fill = "#f4f4f4", colour = "white", linewidth = 0.4) +
+  geom_sf(data = city_sf, aes(fill = biv), shape = 21, size = 3, stroke = 0.3, colour = "black") +
+  geom_sf(data = priority_sf, shape = 21, size = 5.5, stroke = 0.8, colour = "red", alpha = 0.5, fill = NA) +
+  geom_rect(data = box_df, aes(xmin=xmin, xmax=xmax, ymin=ymin, ymax=ymax),
+            fill = NA, colour = "grey40", linewidth = 0.5, inherit.aes = FALSE) +
+  geom_text(data = box_df, aes(x = (xmin+xmax)/2, y = ymin - 45000, label = num),
+            fontface = "bold", size = 4, colour = "grey20", inherit.aes = FALSE) +
+  ggrepel::geom_text_repel(data = iso_sf, aes(label = NAME_PLACE, geometry = geom),
+      stat = "sf_coordinates", size = 2.6, fontface = "bold", colour = "#2a1c33",
+      min.segment.length = 0, segment.colour = "grey60", max.overlaps = Inf, seed = 1) +
   scale_fill_manual(values = biv_pal, guide = "none") +
+  #coord_sf(xlim = c(-2.45e6, 2.55e6), ylim = c(-1.6e6, 1.55e6), clip = "off") +
   labs(title = "Priority cities for equitable urban greening") +
   theme_void(base_size = 11) + theme(plot.title = element_text(face = "bold"))
 
@@ -858,30 +894,63 @@ p_biv <- ggplot() +
 leg_df <- expand.grid(svi_t = 1:3, tcc_t = 1:3) %>% mutate(biv = paste0(svi_t, "-", tcc_t))
 p_leg <- ggplot(leg_df, aes(svi_t, tcc_t, fill = biv)) +
   geom_tile() + scale_fill_manual(values = biv_pal, guide = "none") +
-  ## label the priority corner (top-right: SVI tercile 3, lowest-tree tercile 3)
   annotate("text", x = 3, y = 3, label = "priority", colour = "white", size = 2.3) +
-  labs(x = "More vulnerable →", y = "Less tree cover →") +
-  coord_equal() +
-  theme_minimal(base_size = 10) +
+  labs(x = "More vulnerable →", y = "Less tree cover →") + coord_equal() +
+  theme_minimal(base_size = 9) +
   theme(axis.text = element_blank(), panel.grid = element_blank(),
         axis.ticks = element_blank(), axis.title = element_text(size = 7))
 
-if (requireNamespace("patchwork", quietly = TRUE)) {
-  library(patchwork)
-  p_priority <- p_biv + 
-    inset_element(p_leg, left = 0, bottom = 0, right = 0.3, top = 0.3)
-  print(p_priority)
-  ggsave(file.path("./figures", paste0("fig_priority_map_", ymd, ".png")),
-         p_priority, width = 7, height = 5, dpi = 300)
-} else { print(p_biv); print(p_leg) }
+## --- one zoom inset per cluster ---
+make_inset <- function(nm, b) {
+  sub <- city_sf[city_sf$X>=b[1] & city_sf$X<=b[2] & city_sf$Y>=b[3] & city_sf$Y<=b[4], ]
+  sp  <- sub[sub$svi_t==3 & sub$tcc_t==3, ]
+  ggplot() +
+    geom_sf(data = states, fill = "#f4f4f4", colour = "white", linewidth = 0.4) +
+    geom_sf(data = sub, aes(fill = biv), shape = 21, size = 3.4, stroke = 0.3, colour = "black") +
+    geom_sf(data = sp, shape = 21, size = 6, stroke = 0.8, colour = "black", fill = NA) +
+    ggrepel::geom_text_repel(data = sub, aes(label = NAME_PLACE, geometry = geom),
+        stat = "sf_coordinates", size = 2.3, min.segment.length = 0,
+        segment.colour = "grey70", max.overlaps = Inf, seed = 1) +
+    scale_fill_manual(values = biv_pal, guide = "none") +
+    coord_sf(xlim = c(b[1], b[2]), ylim = c(b[3], b[4]), expand = FALSE) +
+    labs(title = nm) +
+    theme_void(base_size = 9) +
+    theme(plot.title = element_text(face = "bold", size = 9),
+          panel.border = element_rect(colour = "grey20", fill = NA, linewidth = 0.6))
+}
+insets <- Map(make_inset, names(boxes), boxes)
+
+## --- assemble with cowplot for precise, gap-free placement ---
+library(cowplot)
+## main map with the bivariate legend drawn into its empty lower-left corner
+main_panel <- ggdraw(p_main) +
+  draw_plot(p_leg, x = 0, y = 0, width = 0.3, height = 0.30)
+## row of four zoom insets, evenly spaced and bottom-aligned
+inset_row <- plot_grid(plotlist = insets, nrow = 1, align = "hv", axis = "tb")
+## stack: main map (taller) over the inset row
+p_priority <- plot_grid(main_panel, inset_row, ncol = 1,
+                        rel_heights = c(2, 1))
+print(p_priority)
+ggsave(file.path("./figures", paste0("fig_priority_map_", ymd, ".png")),
+       p_priority, width = 7, height = 7.5, dpi = 300)
 
 ## the top priority cities (largest share of cases in priority tracts)
 city_sf %>% st_drop_geometry() %>% arrange(desc(prio_share)) %>%
-  select(NAME_PLACE, svi, tcc, prio_share) %>% head(8) %>% print()
+  select(NAME_PLACE, STUSPS, svi, tcc, prio_share) %>% head(8) %>% print()
 ```
 
 <!--
-  8i needs patchwork for the inset legend (falls back to two separate plots).
+  8i needs cowplot (main map + legend overlay + row of zoom insets, via ggdraw/
+  plot_grid) and ggrepel (install.packages(c("cowplot","ggrepel"))). Tune the
+  main-vs-inset proportions with rel_heights, and the legend position with the
+  draw_plot(x, y, width, height) coordinates.
+  Earlier note (patchwork) superseded; ggrepel
+  (non-overlapping labels): install.packages(c("patchwork","ggrepel")).
+  The main map keeps larger points; four zoom insets magnify the dense metros so
+  overlapping cities are separable and labelled. To add/remove a cluster, edit the
+  `clusters` list (entries are "City|ST" so duplicates like Glendale CA vs AZ
+  resolve correctly); box extents auto-fit each cluster's member cities.
+  Insets use expand=FALSE + set aspect via coord_sf; they are not to scale.
   Tercile cuts (ntile) are sample-relative; the tree-cover tercile is inverted so
   tercile 3 = lowest canopy, making the "3-3" bivariate class the priority corner.
 -->
