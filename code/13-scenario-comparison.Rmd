@@ -1,0 +1,160 @@
+---
+title: "Greening-scenario comparison: diminishing mental-health returns"
+author: "Yingjie"
+date: "`r Sys.Date()`"
+output: html_document
+---
+
+<!--
+  Compares the three greening scenarios (+10 / +30 / +50 % tree-canopy increase).
+  Key message: preventable mental-health cases SATURATE while cost escalates and
+  feasibility falls -> the lever is WHERE/how much you green, not how much.
+  Figures:
+    Fig 1  efficiency frontier (4 panels)
+    Fig 2  targeted-modest vs blanket-aggressive (cost-effectiveness frontier)
+-->
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(message = FALSE, warning = FALSE)
+library(readr); library(dplyr); library(tidyr); library(ggplot2); library(scales)
+library(patchwork)   # to assemble Fig 1 panels
+
+ymd   <- format(Sys.time(), "%Y%m%d")
+dir.g <- "/Users/yingjiel/Library/CloudStorage/GoogleDrive-yingjiel@stanford.edu/Shared drives"
+dir.v1<- file.path(dir.g, "invest-health/City500/Cost_NDVI_TCCAdjusted_Monotonic_V1")
+
+## the three scenario result files (version "a")
+files <- c(`10` = "pct10/PD_Results/results_with_pd_v1_pct10_a_20260623_154121.csv",
+           `30` = "pct30/PD_Results/results_with_pd_v1_pct30_a_20260623_163640.csv",
+           `50` = "pct50/PD_Results/results_with_pd_v1_pct50_a_20260623_173150.csv")
+```
+
+# Data
+
+```{r load-and-summarise}
+keep <- c("GEOID","city","current_tcc","actual_delta_tcc","delta_ndvi",
+          "total_cost_usd","pd_cases","health_cost_savings_usd",
+          "land_constrained","hit_theoretical_limit")
+
+read_scn <- function(pct, f) read_csv(file.path(dir.v1, f), show_col_types = FALSE) %>%
+  select(any_of(keep)) %>% mutate(pct = as.integer(pct))
+dat <- Map(read_scn, names(files), files) |> bind_rows()
+
+## scenario-level summary
+S <- dat %>% group_by(pct) %>% summarise(
+  pd_cases = sum(pd_cases, na.rm = TRUE),
+  cost     = sum(total_cost_usd, na.rm = TRUE),
+  save     = sum(health_cost_savings_usd, na.rm = TRUE),
+  roi      = save / cost,
+  cost_per_case = cost / pd_cases,
+  land     = mean(land_constrained, na.rm = TRUE) * 100,
+  hit      = mean(hit_theoretical_limit, na.rm = TRUE) * 100,
+  .groups = "drop") %>% arrange(pct)
+S$lab <- paste0("+", S$pct, "%")
+knitr::kable(S, digits = 2)
+```
+
+# Figure 1 — efficiency frontier
+
+```{r fig1, fig.width=11, fig.height=8.5}
+cols <- c("10" = "#41ab5d", "30" = "#fe9929", "50" = "#d7301f")
+Sf <- S %>% mutate(pctf = factor(pct, levels = c(10,30,50)))
+base <- list(scale_x_discrete(labels = Sf$lab),
+             labs(x = "Canopy-increase target"),
+             theme_classic(base_size = 11),
+             theme(plot.title = element_text(face = "bold", size = 11), legend.position = "none"))
+
+## a) benefit flat vs cost rising (dual axis; scale cost into cases units)
+mult <- max(Sf$pd_cases/1e3) / max(Sf$cost/1e9)
+pa <- ggplot(Sf, aes(pctf)) +
+  geom_col(aes(y = pd_cases/1e3), fill = "#9ecae1", width = 0.55) +
+  geom_line(aes(y = cost/1e9*mult, group = 1), colour = "#cb181d", linewidth = 1.1) +
+  geom_point(aes(y = cost/1e9*mult), colour = "#cb181d", size = 2.5) +
+  scale_y_continuous(name = "Preventable cases (thousands)",
+                     sec.axis = sec_axis(~ ./mult, name = "Implementation cost (US$ billion)")) +
+  labs(title = "a  Benefit plateaus while cost escalates") + base +
+  theme(axis.title.y.left = element_text(colour = "#2171b5"),
+        axis.title.y.right = element_text(colour = "#cb181d"))
+
+## b) ROI collapse
+pb <- ggplot(Sf, aes(pctf, roi, fill = pctf)) +
+  geom_col(width = 0.55) + geom_hline(yintercept = 1, linetype = 2, colour = "grey50") +
+  geom_text(aes(label = sprintf("%.2f", roi)), vjust = -0.4, size = 3) +
+  scale_fill_manual(values = cols) +
+  labs(title = "b  Cost-effectiveness collapses",
+       y = "ROI (health $ saved / $ invested)") + base
+
+## c) cost per preventable case
+pc <- ggplot(Sf, aes(pctf, cost_per_case/1e3, fill = pctf)) +
+  geom_col(width = 0.55) +
+  geom_text(aes(label = sprintf("$%.1fk", cost_per_case/1e3)), vjust = -0.4, size = 3) +
+  scale_fill_manual(values = cols) +
+  labs(title = "c  Each case gets more expensive",
+       y = "Cost per preventable case (US$ thousand)") + base
+
+## d) feasibility
+pd_ <- Sf %>% select(pctf, land, hit) %>%
+  pivot_longer(c(land, hit), names_to = "k", values_to = "v") %>%
+  mutate(k = recode(k, land = "Land-constrained", hit = "Hit canopy ceiling"))
+pdp <- ggplot(pd_, aes(pctf, v, fill = k)) +
+  geom_col(position = "dodge", width = 0.7) +
+  scale_fill_manual(values = c("Land-constrained" = "#8c6bb1", "Hit canopy ceiling" = "#c994c7"), name = NULL) +
+  labs(title = "d  Feasibility declines", y = "% of tracts") +
+  scale_x_discrete(labels = Sf$lab) + labs(x = "Canopy-increase target") +
+  theme_classic(base_size = 11) +
+  theme(plot.title = element_text(face = "bold", size = 11), legend.position = c(0.02, 0.98),
+        legend.justification = c(0,1), legend.text = element_text(size = 8))
+
+fig1 <- (pa | pb) / (pc | pdp) +
+  plot_annotation(title = "Diminishing mental-health returns to urban canopy expansion (76 US cities)",
+                  theme = theme(plot.title = element_text(face = "bold", size = 13)))
+print(fig1)
+ggsave(file.path("./figures", paste0("fig_scenario_frontier_", ymd, ".png")), fig1,
+       width = 11, height = 8.5, dpi = 300)
+```
+
+# Figure 2 — targeted-modest vs blanket-aggressive
+
+```{r fig2, fig.width=8, fig.height=6}
+## targeting curve within +10%: fund tracts best-ROI first (zero-cost tracts = free, first)
+t10 <- dat %>% filter(pct == 10) %>%
+  mutate(roi = ifelse(total_cost_usd > 0, health_cost_savings_usd / total_cost_usd, Inf)) %>%
+  arrange(desc(roi)) %>%
+  mutate(cum_cost = cumsum(total_cost_usd) / 1e9,
+         cum_case = cumsum(pd_cases) / 1e3)
+tot <- max(t10$cum_case); i90 <- which(t10$cum_case >= 0.9 * tot)[1]
+
+blanket <- S %>% transmute(lab, cost_B = cost/1e9, case_k = pd_cases/1e3,
+                           col = cols[as.character(pct)])
+
+p_tgt <- ggplot() +
+  geom_line(data = t10, aes(cum_cost, cum_case), colour = "#238b45", linewidth = 1.2) +
+  annotate("point", x = t10$cum_cost[i90], y = t10$cum_case[i90], colour = "#238b45", size = 2.5) +
+  annotate("text", x = t10$cum_cost[i90] + 2.4, y = t10$cum_case[i90] - 60,
+           label = sprintf("90%% of the benefit\nfor $%.1fB", t10$cum_cost[i90]),
+           colour = "#1b5e20", size = 3.2) +
+  geom_point(data = blanket, aes(cost_B, case_k, fill = lab), shape = 21, size = 4,
+             colour = "black", show.legend = FALSE) +
+  geom_text(data = blanket, aes(cost_B, case_k, label = paste0("Blanket ", lab), colour = lab),
+            vjust = -1.1, fontface = "bold", size = 3.2, show.legend = FALSE) +
+  scale_fill_manual(values = setNames(blanket$col, blanket$lab)) +
+  scale_colour_manual(values = setNames(blanket$col, blanket$lab)) +
+  labs(title = "Targeted modest greening beats blanket aggressive greening",
+       x = "Cumulative implementation cost (US$ billion)",
+       y = "Preventable mental-health cases (thousands)") +
+  coord_cartesian(xlim = c(0, 16), ylim = c(0, 340)) +
+  theme_classic(base_size = 11) + theme(plot.title = element_text(face = "bold"))
+print(p_tgt)
+ggsave(file.path("./figures", paste0("fig_scenario_targeting_", ymd, ".png")), p_tgt,
+       width = 8, height = 6, dpi = 300)
+```
+
+<!--
+  Caveats (see SUSPICIOUS_results_to_check.md):
+  * The flat benefit across scenarios must be confirmed as a genuine saturating
+    dose-response, not a pipeline cap.
+  * 97 tracts drop to pd_cases = 0 at +50% (mostly TX) — check for a dropout.
+  * Aggregate ROI (Sigma save / Sigma cost) differs from tract-level MEDIAN ROI;
+    state which is used where.
+  Dependencies: patchwork (Fig 1 assembly).
+-->
