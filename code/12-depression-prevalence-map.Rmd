@@ -1,0 +1,156 @@
+---
+title: "Depression prevalence across study cities"
+author: "Yingjie"
+date: "`r Sys.Date()`"
+output: html_document
+---
+
+<!--
+  Maps city-level depression prevalence for the SELECTED study cities.
+    - reads CDC PLACES 2021 tract-level depression prevalence (DEPRESS, %)
+    - aggregates to city level as a POPULATION-WEIGHTED mean
+    - maps each study city: colour = prevalence, size = population density
+  Primary output: ./figures/fig_depression_map_sel2ected_<date>.png
+  (A national all-cities map and a cowplot two-panel are optional, at the end.)
+-->
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(message = FALSE, warning = FALSE)
+library(sf)
+library(dplyr)
+library(ggplot2)
+library(readr)
+library(cowplot)   # only needed for the optional multi-panel at the end
+
+ymd     <- format(Sys.time(), "%Y%m%d")
+dir.g   <- "/Users/yingjiel/Library/CloudStorage/GoogleDrive-yingjiel@stanford.edu/Shared drives"
+dir.risk<- file.path(dir.g, "invest-health/data/0_input_data/risk")
+dir.500 <- file.path(dir.g, "invest-health/City500")   # model outputs (selected-city list)
+```
+
+# Data
+
+```{r tract-prevalence}
+## Tract-level depression prevalence: DEPRESS (%), TtlPplt (population), GEOID (tract)
+prev <- st_read(file.path(dir.risk, "prevalence_rate_usa_2021.shp"), quiet = TRUE) %>%
+  filter(!is.na(DEPRESS)) %>%
+  st_transform(5070)                 # US Albers Equal Area
+prev_pt <- st_point_on_surface(prev) # interior point for a clean point-in-polygon join
+```
+
+```{r aggregate-to-city}
+## city polygons, then population-weighted mean prevalence per city
+places <- st_read(file.path(dir.g, "invest-health/shp/places_in_or_touching_metros_487.shp"),
+                  quiet = TRUE) %>%
+  st_transform(5070) %>% select(GEOID_PLAC, NAME_PLACE)
+
+city_dep <- st_join(prev_pt, places, join = st_within, left = FALSE) %>%
+  st_drop_geometry() %>%
+  group_by(GEOID_PLAC, NAME_PLACE) %>%
+  summarise(depress_pw = weighted.mean(DEPRESS, w = TtlPplt, na.rm = TRUE),  # pop-weighted
+            n_tracts   = dplyr::n(), .groups = "drop")
+write_csv(city_dep, file.path("./data/data_desc", paste0("city_depression_", ymd, ".csv")))
+```
+
+```{r city-points-and-selection}
+## city interior points + population density (POP_KM2_le)
+pts <- st_read(file.path(dir.g, "invest-health/shp/aoi487_polylabel.gpkg"), quiet = TRUE) %>%
+  st_transform(5070) %>% select(GEOID_PLAC, NAME_PLACE, POP_KM2_le)
+
+## selected study-city GEOIDs come from the model output (`city` column)
+f_sel   <- file.path(dir.500,
+  "Cost_NDVI_TCCAdjusted_Monotonic_V1/pct10/PD_Results/results_with_pd_v1_pct10_a_20260623_154121.csv")
+sel_ids <- read_csv(f_sel, show_col_types = FALSE)$city |>
+  (\(x) formatC(as.numeric(x), width = 7, flag = "0", format = "d"))() |> unique()
+
+## join prevalence + density, then keep only the study cities
+map_sel2 <- pts %>%
+  inner_join(city_dep %>% select(GEOID_PLAC, depress_pw), by = "GEOID_PLAC") %>%
+  filter(!is.na(POP_KM2_le), POP_KM2_le > 0, GEOID_PLAC %in% sel_ids)
+message(nrow(map_sel2), " of ", length(sel_ids), " study cities have prevalence + density")
+
+## CONUS basemap
+states <- st_read(file.path(dir.g, "invest-health/shp/cb_2020_us_state_500k/cb_2020_us_state_500k.shp"),
+                  quiet = TRUE) %>%
+  filter(!STUSPS %in% c("AK","HI","PR","VI","GU","MP","AS")) %>% st_transform(5070)
+
+
+skimr::skim(map_sel2$POP_KM2_le)
+hist(map_sel2$POP_KM2_le)
+```
+
+# Map — selected study cities
+
+```{r map-selected}
+## shape 21 = filled circle with a thin black edge; fill = prevalence, size = density.
+## scale_size_area maps density to circle AREA (area-true sizing).
+p_sel <- ggplot() +
+  geom_sf(data = states, fill = "#f4f4f4", colour = "white", linewidth = 0.4) +
+  geom_sf(data = map_sel2, aes(fill = depress_pw, size = POP_KM2_le),
+          shape = 21, colour = "black", stroke = 0.2, alpha = 0.6) +
+  scale_fill_distiller(palette = "YlOrRd", direction = 1, name = "Depression\nprevalence (%)") +
+  scale_size_area(max_size = 11, breaks = c(1000, 2000, 4000, 6000, 8000),
+                  name = "Population density\n(persons per km²)") +
+  guides(fill = guide_colourbar(order = 1, barheight = grid::unit(3, "cm")),
+         size = guide_legend(order = 2, override.aes = list(fill = NA))) +
+  #labs(title = "Depression prevalence across study cities") +
+  coord_sf(expand = FALSE) +
+  theme_void(base_size = 10) +
+  theme(plot.title = element_text(face = "bold"), legend.position = "right")
+
+p_sel
+ggsave(file.path("./figures", paste0("fig_depression_map_sel2ected_", ymd, "-.png")),
+       p_sel, width = 7, height = 4, dpi = 300)
+```
+
+For a single map, plain `ggplot` is cleaner than `cowplot`; `cowplot` only helps when
+combining panels (below).
+
+# (Optional) National context + two-panel with cowplot
+
+```{r optional-twopanel, eval=FALSE}
+## all cities with data (national context)
+map_all <- pts %>%
+  inner_join(city_dep %>% select(GEOID_PLAC, depress_pw), by = "GEOID_PLAC") %>%
+  filter(!is.na(POP_KM2_le), POP_KM2_le > 0)
+
+## reusable map fn with SHARED scale limits so panels are directly comparable
+depr_map <- function(df, subtitle) {
+  ggplot() +
+    geom_sf(data = states, fill = "#f4f4f4", colour = "white", linewidth = 0.4) +
+    geom_sf(data = df, aes(fill = depress_pw, size = POP_KM2_le),
+            shape = 21, colour = "black", stroke = 0.2, alpha = 0.85) +
+    scale_fill_distiller(palette = "YlOrRd", direction = 1,
+                         limits = range(map_all$depress_pw), name = "Depression\nprevalence (%)") +
+    scale_size_area(max_size = 11, limits = range(map_all$POP_KM2_le),
+                    breaks = c(1000, 2000, 4000, 6000, 8000), 
+                    name = "Population density\n(persons per km²)") +
+    coord_sf(expand = FALSE) + labs(subtitle = subtitle) +
+    theme_void(base_size = 11) + 
+    theme(plot.subtitle = element_text(face = "bold"))
+}
+p_all <- depr_map(map_all, sprintf("a  All cities with data (n = %d)", nrow(map_all)))
+p_b   <- depr_map(map_sel2, sprintf("b  Selected study cities (n = %d)", nrow(map_sel2)))
+
+## cowplot: extract one shared legend, then stack the two legend-free maps beside it
+legend <- get_legend(p_all + theme(legend.position = "right"))
+panels <- plot_grid(p_all + theme(legend.position = "none"),
+                    p_b   + theme(legend.position = "none"),
+                    ncol = 1, align = "v")
+p_two  <- plot_grid(panels, legend, ncol = 2, rel_widths = c(1, 0.22))
+p_two
+ggsave(file.path("./figures", paste0("fig_depression_map_2panel_", ymd, "-.png")),
+       p_two, width = 9, height = 11, dpi = 300)
+```
+
+<!--
+  Notes
+  * Aggregation uses tracts whose interior point falls within a city polygon; swap
+    join = st_within for st_intersects to also count boundary tracts.
+  * depress_pw is population-weighted (= total cases / total population); use
+    mean(DEPRESS) for an unweighted tract mean instead.
+  * The selected map's colour/size scales span the study cities only; the optional
+    two-panel fixes both scales to the national (all-cities) range for comparability.
+  * cowplot is used only for the optional two-panel (get_legend + plot_grid share one
+    legend); the single study-city map needs plain ggplot.
+-->
