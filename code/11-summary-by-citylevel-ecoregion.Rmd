@@ -809,10 +809,12 @@ tertile (dark purple, ringed) are the highest-return greening priorities.
 library(dplyr); library(ggplot2); library(sf); library(stringr)
 
 ## --- city-level medians + share of preventable cases in "priority" tracts ---
-msvi_t <- median(eq$RPL_THEMES,  na.rm = TRUE)
-mtcc_t <- median(eq$current_tcc, na.rm = TRUE)
+svi_t_med <- median(eq$RPL_THEMES,  na.rm = TRUE) # tract level svi median 
+tcc_t_med <- median(eq$current_tcc, na.rm = TRUE) # tract level tcc median 
+
 city_biv <- eq %>%
-  mutate(priority_tract = RPL_THEMES >= msvi_t & current_tcc < mtcc_t) %>%
+  mutate(priority_tract = 
+           RPL_THEMES >= svi_t_med & current_tcc < tcc_t_med) %>%
   group_by(city) %>%
   summarise(svi = median(RPL_THEMES,  na.rm = TRUE),
             tcc = median(current_tcc, na.rm = TRUE),
@@ -838,7 +840,10 @@ city_sf <- dat_city %>%
   filter(!is.na(biv)) %>%
   st_transform(5070) %>%
   mutate(X = st_coordinates(.)[,1], Y = st_coordinates(.)[,2])
-priority_sf <- city_sf %>% filter(svi_t == 3, tcc_t == 3)
+
+priority_sf <- city_sf %>% 
+  filter(svi_t == 3, tcc_t == 3) %>%
+  filter(pd_tot > 0) # tracts / cities in FL lack data
 
 ## CONUS states basemap (reuse `states` from Section 7 if present, else load)
 if (!exists("states")) {
@@ -855,19 +860,25 @@ clusters <- list(
   "4. New York metro"      = c("New York|NY","Yonkers|NY","Newark|NJ","Jersey City|NJ","Paterson|NJ","Elizabeth|NJ"))
 city_sf$key <- paste(city_sf$NAME_PLACE, city_sf$STUSPS, sep = "|")
 
-bbox_of <- function(keys) {
-  sub <- city_sf[city_sf$key %in% keys, ]
-  px <- diff(range(sub$X))*0.30 + 18000; 
-  py <- diff(range(sub$Y))*0.30 + 18000
-  c(min(sub$X)-px, max(sub$X)+px, min(sub$Y)-py, max(sub$Y)+py)  # xmin,xmax,ymin,ymax
+## Uniform, equally-sized zoom windows: one common square side for every cluster,
+## so the four insets share a single scale and line up cleanly when arranged, and
+## the boxes are large enough to be visible on the main map (not buried in points).
+cluster_center <- function(keys) {
+  sub <- city_sf[city_sf$key %in% keys, ]              # member cities of this cluster
+  c(cx = mean(range(sub$X)), cy = mean(range(sub$Y)),  # cluster centre
+    span = max(diff(range(sub$X)), diff(range(sub$Y)))) # widest extent (x or y)
 }
-boxes <- lapply(clusters, bbox_of)
+ctr      <- lapply(clusters, cluster_center)
+box_side <- max(vapply(ctr, `[[`, numeric(1), "span")) * 1.3 + 30000  # fits the biggest cluster
+half     <- box_side / 2
+boxes    <- lapply(ctr, function(k)                     # square box: xmin,xmax,ymin,ymax
+  unname(c(k[["cx"]] - half, k[["cx"]] + half, k[["cy"]] - half, k[["cy"]] + half)))
 
-## label only priority cities that are NOT inside a zoom box (avoids duplicate labels)
+## label only priority cities NOT inside a zoom box (the insets label those instead)
 in_any_box <- function(x, y) any(vapply(boxes, function(b) x>=b[1]&x<=b[2]&y>=b[3]&y<=b[4], logical(1)))
 iso_sf <- priority_sf[!mapply(in_any_box, priority_sf$X, priority_sf$Y), ]
 
-## rectangles for the main map
+## one rectangle per cluster for the main map (num = leading "1".."4" from the name)
 box_df <- do.call(rbind, Map(function(nm, b)
   data.frame(nm = nm, xmin = b[1], xmax = b[2], ymin = b[3], ymax = b[4]),
   names(boxes), boxes))
@@ -875,18 +886,24 @@ box_df$num <- sub("\\..*", "", box_df$nm)
 
 ## --- main map ---
 p_main <- ggplot() +
-  geom_sf(data = states, fill = "#f4f4f4", colour = "white", linewidth = 0.4) +
-  geom_sf(data = city_sf, aes(fill = biv), shape = 21, size = 3, stroke = 0.3, colour = "black") +
-  geom_sf(data = priority_sf, shape = 21, size = 5.5, stroke = 0.8, colour = "red", alpha = 0.5, fill = NA) +
+  geom_sf(data = states, fill = "#f4f4f4", colour = "white", linewidth = 0.4) +      # basemap
+  geom_sf(data = city_sf, aes(fill = biv), shape = 21, size = 3, stroke = 0.3, colour = "black") +  # cities
+  geom_sf(data = priority_sf, shape = 21, size = 5.5, stroke = 0.8, 
+          colour = "red", alpha = 0.5, fill = NA) +   # ring priority cities
+  ## zoom-box outlines (drawn on top of points, thicker so they read clearly)
   geom_rect(data = box_df, aes(xmin=xmin, xmax=xmax, ymin=ymin, ymax=ymax),
-            fill = NA, colour = "grey40", linewidth = 0.5, inherit.aes = FALSE) +
-  geom_text(data = box_df, aes(x = (xmin+xmax)/2, y = ymin - 45000, label = num),
-            fontface = "bold", size = 4, colour = "grey20", inherit.aes = FALSE) +
+            colour = "grey40", alpha = 0.4, fill = NA, linewidth = 0.6, inherit.aes = FALSE) +
+  geom_text(data = box_df, aes(x = (xmin+xmax)/2, y = ymin - 60000, label = num),   # box number
+            fontface = "bold", size = 4, colour = "grey15", inherit.aes = FALSE) +
+  ## name only the priority cities that sit outside every zoom box
   ggrepel::geom_text_repel(data = iso_sf, aes(label = NAME_PLACE, geometry = geom),
       stat = "sf_coordinates", size = 2.6, fontface = "bold", colour = "#2a1c33",
-      min.segment.length = 0, segment.colour = "grey60", max.overlaps = Inf, seed = 1) +
+      segment.colour = "gray50", 
+      segment.linewidth = 0.2,
+      box.padding = 0.8,  
+      min.segment.length = 0, 
+      max.overlaps = Inf, seed = 1) +
   scale_fill_manual(values = biv_pal, guide = "none") +
-  #coord_sf(xlim = c(-2.45e6, 2.55e6), ylim = c(-1.6e6, 1.55e6), clip = "off") +
   labs(title = "Priority cities for equitable urban greening") +
   theme_void(base_size = 11) + theme(plot.title = element_text(face = "bold"))
 
@@ -901,37 +918,49 @@ p_leg <- ggplot(leg_df, aes(svi_t, tcc_t, fill = biv)) +
         axis.ticks = element_blank(), axis.title = element_text(size = 7))
 
 ## --- one zoom inset per cluster ---
+## Each box is the same square size (above), so with coord_sf(expand = FALSE) every
+## inset shares one scale and renders as an equal, square panel that lines up in the row.
 make_inset <- function(nm, b) {
-  sub <- city_sf[city_sf$X>=b[1] & city_sf$X<=b[2] & city_sf$Y>=b[3] & city_sf$Y<=b[4], ]
-  sp  <- sub[sub$svi_t==3 & sub$tcc_t==3, ]
+  sub <- city_sf[city_sf$X>=b[1] & city_sf$X<=b[2] & city_sf$Y>=b[3] & city_sf$Y<=b[4], ]  # cities in window
+  sp  <- sub[sub$svi_t==3 & sub$tcc_t==3, ]                                                # priority cities
   ggplot() +
-    geom_sf(data = states, fill = "#f4f4f4", colour = "white", linewidth = 0.4) +
+    geom_sf(data = states, fill = "#f4f4f4", colour = "white", linewidth = 0.4) +          # basemap
     geom_sf(data = sub, aes(fill = biv), shape = 21, size = 3.4, stroke = 0.3, colour = "black") +
-    geom_sf(data = sp, shape = 21, size = 6, stroke = 0.8, colour = "black", fill = NA) +
-    ggrepel::geom_text_repel(data = sub, aes(label = NAME_PLACE, geometry = geom),
-        stat = "sf_coordinates", size = 2.3, min.segment.length = 0,
-        segment.colour = "grey70", max.overlaps = Inf, seed = 1) +
+    geom_sf(data = sp, shape = 21, size = 6, stroke = 0.8, colour = "red", alpha = 0.5, fill = NA) +  # rings
+    ggrepel::geom_text_repel(data = sub, aes(label = NAME_PLACE, geometry = geom),                    # labels
+        stat = "sf_coordinates", size = 2.3, 
+        segment.color = "grey50", 
+        segment.linewidth = 0.2,
+        #segment.curvature = 0.5,
+        box.padding = 0.5,    # larger = more space around labels
+        #point.padding = 0.2, # larger = farther from points
+        #force = 4,         # pushed even farther overall
+        #force_pull = 0.5,
+        min.segment.length = 0,
+        #max.overlaps = 30,  # label only the most important places
+        max.overlaps = Inf,  # Keeps all labels, even if crowded.
+        
+        seed = 1) +
     scale_fill_manual(values = biv_pal, guide = "none") +
-    coord_sf(xlim = c(b[1], b[2]), ylim = c(b[3], b[4]), expand = FALSE) +
+    coord_sf(xlim = c(b[1], b[2]), ylim = c(b[3], b[4]), expand = FALSE) +                  # crop to window
     labs(title = nm) +
     theme_void(base_size = 9) +
     theme(plot.title = element_text(face = "bold", size = 9),
-          panel.border = element_rect(colour = "grey20", fill = NA, linewidth = 0.6))
+          panel.border = element_rect(colour = "grey20", fill = NA, linewidth = 0.6))       # inset frame
 }
 insets <- Map(make_inset, names(boxes), boxes)
 
 ## --- assemble with cowplot for precise, gap-free placement ---
 library(cowplot)
-## main map with the bivariate legend drawn into its empty lower-left corner
+## draw the 3x3 bivariate legend into the map's empty lower-left corner
 main_panel <- ggdraw(p_main) +
   draw_plot(p_leg, x = 0, y = 0, width = 0.3, height = 0.30)
-## row of four zoom insets, evenly spaced and bottom-aligned
+## four equal, square insets in one bottom-aligned row
 inset_row <- plot_grid(plotlist = insets, nrow = 1, align = "hv", axis = "tb")
-## stack: main map (taller) over the inset row
-p_priority <- plot_grid(main_panel, inset_row, ncol = 1,
-                        rel_heights = c(2, 1))
+## stack map over inset row (rel_heights tunes the map:inset proportion)
+p_priority <- plot_grid(main_panel, inset_row, ncol = 1, rel_heights = c(2, 1))
 print(p_priority)
-ggsave(file.path("./figures", paste0("fig_priority_map_", ymd, ".png")),
+ggsave(file.path("./figures", paste0("fig_priority_map_", ymd, "-4.png")),
        p_priority, width = 7, height = 7.5, dpi = 300)
 
 ## the top priority cities (largest share of cases in priority tracts)
