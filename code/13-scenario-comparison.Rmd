@@ -37,21 +37,58 @@ keep <- c("GEOID","city","current_tcc","actual_delta_tcc","delta_ndvi",
           "land_constrained","hit_theoretical_limit")
 
 read_scn <- function(pct, f) read_csv(file.path(dir.v1, f), show_col_types = FALSE) %>%
-  select(any_of(keep)) %>% mutate(pct = as.integer(pct))
+  select(any_of(keep)) %>% 
+  mutate(pct = as.integer(pct))
 dat <- Map(read_scn, names(files), files) |> bind_rows()
 
 ## scenario-level summary
 S <- dat %>% group_by(pct) %>% summarise(
-  pd_cases = sum(pd_cases, na.rm = TRUE),
-  cost     = sum(total_cost_usd, na.rm = TRUE),
-  save     = sum(health_cost_savings_usd, na.rm = TRUE),
-  roi      = save / cost,
+  total_tracts  = dplyr::n(),                              # tracts modelled
+  cities        = dplyr::n_distinct(city),                 # study cities
+  tracts_pd_gt0 = sum(pd_cases > 0, na.rm = TRUE),          # tracts with any benefit
+  pct_pd_gt0    = mean(pd_cases > 0, na.rm = TRUE) * 100,   # ... as a share
+  pd_cases      = sum(pd_cases, na.rm = TRUE),
+  cost          = sum(total_cost_usd, na.rm = TRUE),
+  save          = sum(health_cost_savings_usd, na.rm = TRUE),
+  roi           = save / cost,
   cost_per_case = cost / pd_cases,
-  land     = mean(land_constrained, na.rm = TRUE) * 100,
-  hit      = mean(hit_theoretical_limit, na.rm = TRUE) * 100,
+  mean_dtcc     = mean(actual_delta_tcc, na.rm = TRUE),
+  mean_dndvi    = mean(delta_ndvi, na.rm = TRUE),
+  land          = mean(land_constrained, na.rm = TRUE) * 100,
+  hit           = mean(hit_theoretical_limit, na.rm = TRUE) * 100,
   .groups = "drop") %>% arrange(pct)
 S$lab <- paste0("+", S$pct, "%")
 knitr::kable(S, digits = 2)
+
+## ---- save publishable result table -----------------------------------------
+## (a) tidy CSV (one row per scenario, all columns)
+S_out <- S %>% transmute(
+  Scenario = lab, `Total tracts` = total_tracts, Cities = cities,
+  `Tracts with preventable cases > 0` = tracts_pd_gt0,
+  `Tracts with preventable cases > 0 (%)` = round(pct_pd_gt0, 1),
+  `Preventable cases` = round(pd_cases),
+  `Health-cost savings (US$ billion)` = round(save/1e9, 2),
+  `Implementation cost (US$ billion)` = round(cost/1e9, 2),
+  `Return on investment` = round(roi, 2),
+  `Cost per preventable case (US$ thousand)` = round(cost_per_case/1e3, 1),
+  `Mean achieved Δ tree cover (pp)` = round(mean_dtcc, 2),
+  `Mean achieved Δ NDVI` = round(mean_dndvi, 4),
+  `Tracts land-constrained (%)` = round(land, 1),
+  `Tracts hitting canopy ceiling (%)` = round(hit, 1))
+readr::write_csv(S_out, file.path("./data/data_desc", paste0("scenario_summary_", ymd, ".csv")))
+
+## (b) publication-formatted table (metrics as rows, scenarios as columns).
+##     Uses gt if available (renders to HTML/Word/PNG); falls back to a plain CSV.
+tab_long <- S_out %>% tidyr::pivot_longer(-Scenario, names_to = "Metric", values_to = "v") %>%
+  tidyr::pivot_wider(names_from = Scenario, values_from = v)
+if (requireNamespace("gt", quietly = TRUE)) {
+  gt_tab <- gt::gt(tab_long) %>%
+    gt::tab_header(title = "Table 1. Greening-scenario comparison across 76 US study cities") %>%
+    gt::tab_source_note("ROI = health-cost savings / implementation cost. Model: Cost_NDVI_TCCAdjusted_Monotonic_V1 (version a).")
+  gt::gtsave(gt_tab, file.path("./data/data_desc", paste0("scenario_summary_Table1_", ymd, ".html")))
+} else {
+  readr::write_csv(tab_long, file.path("./data/data_desc", paste0("scenario_summary_Table1_", ymd, ".csv")))
+}
 ```
 
 # Figure 1 — efficiency frontier
