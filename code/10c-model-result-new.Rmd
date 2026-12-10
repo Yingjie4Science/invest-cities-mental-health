@@ -73,7 +73,11 @@ aois <- st_read(dir.aois) %>% st_drop_geometry()
 
 ```{r - model output}
 
-f <- file.path(dir.500, 'Cost_NDVI_TCCAdjusted_Monotonic_V1/pct10/PD_Results/results_with_pd_v1_pct10_a_20260623_154121.csv')
+## Model run: LowFirst + DC + PD fix + TCC cap + population-alignment fix (2026-11-10).
+## Scenarios are ABSOLUTE tree-cover increases (abs05/10/15/20/50pp), not the
+## relative +10/30/50 % of the earlier Monotonic_V1 run.
+f <- file.path(dir.500, 'Cost_NDVI_TCCAdjusted_LowFirst_withDC_PDfix_TCCcap_PopFix_20261110',
+               'V1/abs10pp/PD_Results/results_with_pd_v1_abs10pp_a_20261110_165947_PDfix_TCCcap_PopFix.csv')
 prev_case <- read_csv(f, show_col_types = FALSE)
 
 length(unique(prev_case$city))
@@ -222,7 +226,7 @@ pt <- pt %>%
 tcc_inc <- 10
 
 dat_tract <- dat %>%
-  dplyr::filter(tcc_increase_pct == tcc_inc) 
+  dplyr::filter(tcc_increase_pp == tcc_inc)
 
 
 dat_city <- dat_tract %>%

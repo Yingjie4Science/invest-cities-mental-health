@@ -6,7 +6,8 @@ output: html_document
 ---
 
 <!--
-  Compares the three greening scenarios (+10 / +30 / +50 % tree-canopy increase).
+  Compares the five greening scenarios (+5 / +10 / +15 / +20 / +50 percentage-point
+  absolute tree-canopy increase; LowFirst allocation, low-canopy tracts first).
   Key message: preventable mental-health cases SATURATE while cost escalates and
   feasibility falls -> the lever is WHERE/how much you green, not how much.
   Figures:
@@ -21,12 +22,15 @@ library(patchwork)   # to assemble Fig 1 panels
 
 ymd   <- format(Sys.time(), "%Y%m%d")
 dir.g <- "/Users/yingjiel/Library/CloudStorage/GoogleDrive-yingjiel@stanford.edu/Shared drives"
-dir.v1<- file.path(dir.g, "invest-health/City500/Cost_NDVI_TCCAdjusted_Monotonic_V1")
+## LowFirst + DC + PD fix + TCC cap + population-alignment fix (2026-11-10), cost version V1
+run_name <- "Cost_NDVI_TCCAdjusted_LowFirst_withDC_PDfix_TCCcap_PopFix_20261110"
+dir.v1<- file.path(dir.g, "invest-health/City500", run_name, "V1")
 
-## the three scenario result files (version "a")
-files <- c(`10` = "pct10/PD_Results/results_with_pd_v1_pct10_a_20260623_154121.csv",
-           `30` = "pct30/PD_Results/results_with_pd_v1_pct30_a_20260623_163640.csv",
-           `50` = "pct50/PD_Results/results_with_pd_v1_pct50_a_20260623_173150.csv")
+## the five scenario result files (version "a"); names = absolute increase in pp.
+## (`pct` below holds this pp value; the name is kept from the earlier % scenarios.)
+scn   <- c(5, 10, 15, 20, 50)
+files <- setNames(sprintf("abs%02dpp/PD_Results/results_with_pd_v1_abs%02dpp_a_20261110_165947_PDfix_TCCcap_PopFix.csv",
+                          scn, scn), scn)
 ```
 
 # Data
@@ -37,9 +41,18 @@ keep <- c("GEOID","city","current_tcc","actual_delta_tcc","delta_ndvi",
           "land_constrained","hit_theoretical_limit")
 
 read_scn <- function(pct, f) read_csv(file.path(dir.v1, f), show_col_types = FALSE) %>%
-  select(any_of(keep)) %>% 
+  select(any_of(keep)) %>%
   mutate(pct = as.integer(pct))
 dat <- Map(read_scn, names(files), files) |> bind_rows()
+
+## --- EXCLUDE cities with no baseline depression prevalence in the source layer ---
+## Orlando, Fort Lauderdale, Miami, Hialeah (FL): every tract has NA DEPRESS in
+## prevalence_rate_usa_2021.shp, so preventable cases are undefined (they return 0
+## across all tracts). Excluding them -> n = 73 study cities (77 incl. DC). See excluded_cities.csv
+## and SUSPICIOUS_results_to_check.md (item 3b).
+excl_cities <- c("1253000", "1224000", "1245000", "1230000")
+dat <- dat %>% mutate(city = formatC(as.numeric(city), width = 7, flag = "0", format = "d")) %>%
+  filter(!city %in% excl_cities)
 
 ## scenario-level summary
 S <- dat %>% group_by(pct) %>% summarise(
@@ -57,7 +70,8 @@ S <- dat %>% group_by(pct) %>% summarise(
   land          = mean(land_constrained, na.rm = TRUE) * 100,
   hit           = mean(hit_theoretical_limit, na.rm = TRUE) * 100,
   .groups = "drop") %>% arrange(pct)
-S$lab <- paste0("+", S$pct, "%")
+S$lab <- paste0("+", S$pct, " pp")
+n_cities <- dplyr::n_distinct(dat$city)
 knitr::kable(S, digits = 2)
 
 ## ---- save publishable result table -----------------------------------------
@@ -83,8 +97,8 @@ tab_long <- S_out %>% tidyr::pivot_longer(-Scenario, names_to = "Metric", values
   tidyr::pivot_wider(names_from = Scenario, values_from = v)
 if (requireNamespace("gt", quietly = TRUE)) {
   gt_tab <- gt::gt(tab_long) %>%
-    gt::tab_header(title = "Table 1. Greening-scenario comparison across 76 US study cities") %>%
-    gt::tab_source_note("ROI = health-cost savings / implementation cost. Model: Cost_NDVI_TCCAdjusted_Monotonic_V1 (version a).")
+    gt::tab_header(title = sprintf("Table 1. Greening-scenario comparison across %d US study cities", n_cities)) %>%
+    gt::tab_source_note(paste0("ROI = health-cost savings / implementation cost. Model: ", run_name, " (V1, version a)."))
   gt::gtsave(gt_tab, file.path("./data/data_desc", paste0("scenario_summary_Table1_", ymd, ".html")))
 } else {
   readr::write_csv(tab_long, file.path("./data/data_desc", paste0("scenario_summary_Table1_", ymd, ".csv")))
@@ -94,8 +108,8 @@ if (requireNamespace("gt", quietly = TRUE)) {
 # Figure 1 — efficiency frontier
 
 ```{r fig1, fig.width=11, fig.height=8.5}
-cols <- c("10" = "#41ab5d", "30" = "#fe9929", "50" = "#d7301f")
-Sf <- S %>% mutate(pctf = factor(pct, levels = c(10,30,50)))
+cols <- setNames(c("#41ab5d", "#addd8e", "#fec44f", "#fe9929", "#d7301f"), scn)
+Sf <- S %>% mutate(pctf = factor(pct, levels = scn))
 base <- list(scale_x_discrete(labels = Sf$lab),
              labs(x = "Canopy-increase target"),
              theme_classic(base_size = 11),
@@ -143,7 +157,7 @@ pdp <- ggplot(pd_, aes(pctf, v, fill = k)) +
         legend.justification = c(0,1), legend.text = element_text(size = 8))
 
 fig1 <- (pa | pb) / (pc | pdp) +
-  plot_annotation(title = "Diminishing mental-health returns to urban canopy expansion (76 US cities)",
+  plot_annotation(title = sprintf("Diminishing mental-health returns to urban canopy expansion (%d US cities)", n_cities),
                   theme = theme(plot.title = element_text(face = "bold", size = 13)))
 print(fig1)
 ggsave(file.path("./figures", paste0("fig_scenario_frontier_", ymd, ".png")), fig1,
@@ -153,7 +167,7 @@ ggsave(file.path("./figures", paste0("fig_scenario_frontier_", ymd, ".png")), fi
 # Figure 2 — targeted-modest vs blanket-aggressive
 
 ```{r fig2, fig.width=8, fig.height=6}
-## targeting curve within +10%: fund tracts best-ROI first (zero-cost tracts = free, first)
+## targeting curve within +10 pp: fund tracts best-ROI first (zero-cost tracts = free, first)
 t10 <- dat %>% filter(pct == 10) %>%
   mutate(roi = ifelse(total_cost_usd > 0, health_cost_savings_usd / total_cost_usd, Inf)) %>%
   arrange(desc(roi)) %>%
@@ -167,7 +181,8 @@ blanket <- S %>% transmute(lab, cost_B = cost/1e9, case_k = pd_cases/1e3,
 p_tgt <- ggplot() +
   geom_line(data = t10, aes(cum_cost, cum_case), colour = "#238b45", linewidth = 1.2) +
   annotate("point", x = t10$cum_cost[i90], y = t10$cum_case[i90], colour = "#238b45", size = 2.5) +
-  annotate("text", x = t10$cum_cost[i90] + 2.4, y = t10$cum_case[i90] - 60,
+  annotate("text", x = t10$cum_cost[i90],
+           y = t10$cum_case[i90] + 0.15 * max(blanket$case_k),
            label = sprintf("90%% of the benefit\nfor $%.1fB", t10$cum_cost[i90]),
            colour = "#1b5e20", size = 3.2) +
   geom_point(data = blanket, aes(cost_B, case_k, fill = lab), shape = 21, size = 4,
@@ -179,7 +194,8 @@ p_tgt <- ggplot() +
   labs(title = "Targeted modest greening beats blanket aggressive greening",
        x = "Cumulative implementation cost (US$ billion)",
        y = "Preventable mental-health cases (thousands)") +
-  coord_cartesian(xlim = c(0, 16), ylim = c(0, 340)) +
+  coord_cartesian(xlim = c(0, 1.05 * max(blanket$cost_B)),
+                  ylim = c(0, 1.12 * max(blanket$case_k, t10$cum_case))) +
   theme_classic(base_size = 11) + theme(plot.title = element_text(face = "bold"))
 print(p_tgt)
 ggsave(file.path("./figures", paste0("fig_scenario_targeting_", ymd, ".png")), p_tgt,
@@ -187,7 +203,8 @@ ggsave(file.path("./figures", paste0("fig_scenario_targeting_", ymd, ".png")), p
 ```
 
 <!--
-  Caveats (see SUSPICIOUS_results_to_check.md):
+  Caveats (see SUSPICIOUS_results_to_check.md; written against the June
+  Monotonic_V1 run -- re-check each against the PopFix_20261110 results):
   * The flat benefit across scenarios must be confirmed as a genuine saturating
     dose-response, not a pipeline cap.
   * 97 tracts drop to pd_cases = 0 at +50% (mostly TX) — check for a dropout.

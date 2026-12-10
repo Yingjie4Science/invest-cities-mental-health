@@ -51,7 +51,14 @@ tier3_breaks  <- c(-Inf, 250e3, 1e6, Inf)
 tier3_labels  <- c("Small (<250k)", "Mid-size (250k-1M)", "Large (>=1M)")
 
 ## --- Tree-cover increase scenario to summarise (as in 10c) ---
+## absolute increase in percentage points (abs10pp); one of 5, 10, 15, 20, 50
 tcc_inc <- 10
+
+## --- EXCLUDED cities (n = 77 -> 73): no baseline depression prevalence in the
+## source layer (all tracts NA) -> preventable cases undefined. See
+## excluded_cities.csv and METHODS_city_exclusions.md.
+## Orlando, Fort Lauderdale, Miami, Hialeah (FL).
+excl_cities <- c("1253000", "1224000", "1245000", "1230000")
 
 ## --- Environmental subgroup: ecoregion reporting level ---
 ##   "NA_L1NAME" (~8-9 CONUS regions, RECOMMENDED for a clean, interpretable table)
@@ -75,13 +82,18 @@ f_eco <- file.path(dir.g, 'invest-health/shp/us_eco_l3/NA_CEC_Eco_Level3/NA_CEC_
 
 ```{r rebuild-dat-city}
 ## --- model output (tract level) ---
-f <- file.path(dir.500,
-  'Cost_NDVI_TCCAdjusted_Monotonic_V1/pct10/PD_Results/results_with_pd_v1_pct10_a_20260623_154121.csv')
+## LowFirst + DC + PD fix + TCC cap + population-alignment fix (2026-11-10)
+f <- file.path(dir.500, 'Cost_NDVI_TCCAdjusted_LowFirst_withDC_PDfix_TCCcap_PopFix_20261110',
+  sprintf('V1/abs%02dpp/PD_Results/results_with_pd_v1_abs%02dpp_a_20261110_165947_PDfix_TCCcap_PopFix.csv',
+          tcc_inc, tcc_inc))
 prev_case <- read_csv(f, show_col_types = FALSE)
 
 dat <- prev_case %>%
   mutate(pd_case_k = pd_cases / 1e3,
-         pd_cost_k_usd = health_cost_savings_usd / 1e3)
+         pd_cost_k_usd = health_cost_savings_usd / 1e3,
+         city = formatC(as.numeric(city), width = 7, flag = "0", format = "d")) %>%
+  ## drop cities with no baseline prevalence (see excl_cities in settings) -> n = 73
+  filter(!city %in% excl_cities)
 
 ## --- city point layer w/ population ---
 pt <- st_read(file.path(dir.g, 'invest-health', 'shp', 'aoi487_polylabel.gpkg')) %>%
@@ -92,7 +104,7 @@ pt <- st_read(file.path(dir.g, 'invest-health', 'shp', 'aoi487_polylabel.gpkg'))
 tier_lookup <- dat %>% distinct(city, tier)
 
 dat_city <- dat %>%
-  dplyr::filter(tcc_increase_pct == tcc_inc) %>%
+  dplyr::filter(tcc_increase_pp == tcc_inc) %>%
   group_by(city) %>%
   summarise_at(vars(pd_cases, pd_case_k, pd_cost_k_usd), sum, na.rm = TRUE) %>%
   left_join(x = pt, y = ., by = c('GEOID_PLAC' = 'city')) %>%
@@ -350,7 +362,7 @@ svi <- read_csv(f_svi, show_col_types = FALSE) %>%
 
 ## tract-level model output for the chosen scenario
 dat_tr <- dat %>%
-  dplyr::filter(tcc_increase_pct == tcc_inc) %>%
+  dplyr::filter(tcc_increase_pp == tcc_inc) %>%
   mutate(FIPS = sprintf("%011.0f", as.numeric(GEOID)))
 
 eq <- dat_tr %>%

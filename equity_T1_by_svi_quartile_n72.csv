@@ -1,0 +1,5 @@
+SVI quartile,n tracts,Median baseline tree cover (%),Preventable cases,% of total,"Cases per 1,000 pop",Median ROI
+Q1 (least vulnerable),3460,9.81,69268,23.0,5.35,1.08
+Q2,3459,7.2,74185,24.7,5.53,1.89
+Q3,3459,5.6,74237,24.7,5.66,2.33
+Q4 (most vulnerable),3460,4.09,82834,27.6,6.0,4.43

@@ -58,8 +58,8 @@ pts <- st_read(file.path(dir.g, "invest-health/shp/aoi487_polylabel.gpkg"), quie
   st_transform(5070) %>% select(GEOID_PLAC, NAME_PLACE, POP_KM2_le)
 
 ## selected study-city GEOIDs come from the model output (`city` column)
-f_sel   <- file.path(dir.500,
-  "Cost_NDVI_TCCAdjusted_Monotonic_V1/pct10/PD_Results/results_with_pd_v1_pct10_a_20260623_154121.csv")
+f_sel   <- file.path(dir.500, "Cost_NDVI_TCCAdjusted_LowFirst_withDC_PDfix_TCCcap_PopFix_20261110",
+  "V1/abs10pp/PD_Results/results_with_pd_v1_abs10pp_a_20261110_165947_PDfix_TCCcap_PopFix.csv")
 sel_ids <- read_csv(f_sel, show_col_types = FALSE)$city |>
   (\(x) formatC(as.numeric(x), width = 7, flag = "0", format = "d"))() |> unique()
 

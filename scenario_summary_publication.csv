@@ -1,0 +1,4 @@
+Scenario,Total_tracts,Cities,Tracts_pd_gt0,Pct_tracts_pd_gt0,Preventable_cases,Health_savings_B,Cost_B,ROI,Cost_per_case_k,Mean_dTCC_pp,Mean_dNDVI,Pct_land_constrained,Pct_hit_ceiling
++10%,14070,72,11848,84.2,301258,3.31,3.48,0.95,11.5,0.74,0.0043,31.8,8.7
++30%,14070,72,11818,84.0,300329,3.3,9.53,0.35,31.7,1.91,0.0105,46.3,21.7
++50%,14070,72,11839,84.1,301261,3.31,14.77,0.22,49.0,2.76,0.0152,57.7,31.5

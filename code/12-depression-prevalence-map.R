@@ -89,8 +89,8 @@ ggsave(file.path("./figures", paste0("fig_depression_map_", ymd, ".png")),
 
 # ---- 7. Second map: only the selected study cities --------------------------
 # GEOIDs of the study cities come from the model output (the `city` column)
-f_sel <- file.path(dir.500,
-  "Cost_NDVI_TCCAdjusted_Monotonic_V1/pct10/PD_Results/results_with_pd_v1_pct10_a_20260623_154121.csv")
+f_sel <- file.path(dir.500, "Cost_NDVI_TCCAdjusted_LowFirst_withDC_PDfix_TCCcap_PopFix_20261110",
+  "V1/abs10pp/PD_Results/results_with_pd_v1_abs10pp_a_20261110_165947_PDfix_TCCcap_PopFix.csv")
 sel_ids <- read_csv(f_sel, show_col_types = FALSE)$city |>
   as.character() |> (\(x) formatC(as.numeric(x), width = 7, flag = "0", format = "d"))() |> unique()
 
