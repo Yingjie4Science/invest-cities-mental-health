@@ -3,7 +3,7 @@
 #   - reads CDC PLACES 2021 tract-level depression prevalence (DEPRESS, %)
 #   - aggregates to the city level as a POPULATION-WEIGHTED mean
 #   - maps each city as a point: colour = prevalence, size = population density
-# Output: ./figures/fig_depression_map_<date>.png (publication quality)
+# Output: results/figures/fig_depression_map_<date>.png (publication quality)
 # ============================================================================
 
 library(sf)
@@ -12,7 +12,7 @@ library(ggplot2)
 library(readr)
 
 ymd  <- format(Sys.time(), "%Y%m%d")
-dir.g <- "/Users/yingjiel/Library/CloudStorage/GoogleDrive-yingjiel@stanford.edu/Shared drives"
+source(here::here("code", "_dir_packages.R"))  # dir.g, dir.500, dir.desc, dir.figures, run_file()
 dir.risk <- file.path(dir.g, "invest-health/data/0_input_data/risk")
 dir.500  <- file.path(dir.g, "invest-health/City500")   # model outputs (selected-city list)
 
@@ -40,7 +40,7 @@ city_dep <- st_join(prev_pt, places, join = st_within, left = FALSE) %>%
     n_tracts   = dplyr::n(),
     .groups    = "drop"
   )
-write_csv(city_dep, file.path("./data/data_desc", paste0("city_depression_", ymd, ".csv")))
+write_csv(city_dep, file.path(dir.desc, paste0("city_depression_", ymd, ".csv")))
 
 # ---- 4. City points + population density ------------------------------------
 # aoi487_polylabel carries an interior point per city and POP_KM2_le (density)
@@ -84,13 +84,12 @@ p_depr <- ggplot() +
         legend.position = "right")
 
 print(p_depr)
-ggsave(file.path("./figures", paste0("fig_depression_map_", ymd, ".png")),
+ggsave(file.path(dir.figures, paste0("fig_depression_map_", ymd, ".png")),
        p_depr, width = 7, height = 5, dpi = 300)
 
 # ---- 7. Second map: only the selected study cities --------------------------
 # GEOIDs of the study cities come from the model output (the `city` column)
-f_sel <- file.path(dir.500, "Cost_NDVI_TCCAdjusted_LowFirst_withDC_PDfix_TCCcap_PopFix_20261110",
-  "V1/abs10pp/PD_Results/results_with_pd_v1_abs10pp_a_20261110_165947_PDfix_TCCcap_PopFix.csv")
+f_sel <- run_file(10)   # V1, +10 pp, GAM a (run set in code/_dir_packages.R)
 sel_ids <- read_csv(f_sel, show_col_types = FALSE)$city |>
   as.character() |> (\(x) formatC(as.numeric(x), width = 7, flag = "0", format = "d"))() |> unique()
 
@@ -124,7 +123,7 @@ depr_map <- function(df, subtitle = "", caption = NULL) {
 
 #p_sel <- depr_map(map_sel, subtitle = title_i, caption = NA)
 p_sel <- depr_map(map_sel, subtitle = NULL, caption = NULL)
-ggsave(file.path("./figures", paste0("fig_depression_map_selected_", ymd, ".png")),
+ggsave(file.path(dir.figures, paste0("fig_depression_map_selected_", ymd, ".png")),
        p_sel, width = 7, height = 4, dpi = 300)
 
 
@@ -141,7 +140,7 @@ if (requireNamespace("patchwork", quietly = TRUE)) {
                     tag_levels = "a",
                     theme = theme(plot.title = element_text(face = "bold", size = 12)))
   print(p_two)
-  ggsave(file.path("./figures", paste0("fig_depression_map_2panel_", ymd, ".png")),
+  ggsave(file.path(dir.figures, paste0("fig_depression_map_2panel_", ymd, ".png")),
          p_two, width = 7, height = 8, dpi = 300)
 }
 

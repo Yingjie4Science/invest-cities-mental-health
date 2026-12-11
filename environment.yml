@@ -1,0 +1,26 @@
+# Python environment for the notebooks in code/ and the model in model/.
+#   conda env create -f environment.yml
+#   conda activate invest
+# Versions are the ones used for the current results (2026-12); `>=` keeps the
+# file installable while recording what was tested.
+name: invest
+channels:
+  - conda-forge
+dependencies:
+  - python=3.11
+  - jupyter>=1.1.1
+  - pandas>=3.0.3
+  - numpy>=2.4.6
+  - scipy>=1.17.1
+  - gdal>=3.12.3
+  - rasterio>=1.4.4
+  - geopandas>=1.1.4
+  - fiona>=1.10.1
+  - pyproj>=3.7.2
+  - shapely>=2.1.2
+  - matplotlib>=3.11.0
+  # used by model/ (model/requirements.txt); not yet in the local env
+  - rasterstats
+  - openpyxl
+  - statsmodels
+  - plotly

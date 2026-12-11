@@ -21,16 +21,16 @@ library(readr); library(dplyr); library(tidyr); library(ggplot2); library(scales
 library(patchwork)   # to assemble Fig 1 panels
 
 ymd   <- format(Sys.time(), "%Y%m%d")
-dir.g <- "/Users/yingjiel/Library/CloudStorage/GoogleDrive-yingjiel@stanford.edu/Shared drives"
+source(here::here("code", "_dir_packages.R"))  # paths, run_name, run_file()
 ## LowFirst + DC + PD fix + TCC cap + population-alignment fix (2026-11-10), cost version V1
-run_name <- "Cost_NDVI_TCCAdjusted_LowFirst_withDC_PDfix_TCCcap_PopFix_20261110"
-dir.v1<- file.path(dir.g, "invest-health/City500", run_name, "V1")
+## run_name is set in code/_dir_packages.R
+dir.v1<- file.path(dir.500, run_name, "V1")
 
 ## the five scenario result files (version "a"); names = absolute increase in pp.
 ## (`pct` below holds this pp value; the name is kept from the earlier % scenarios.)
 scn   <- c(5, 10, 15, 20, 50)
-files <- setNames(sprintf("abs%02dpp/PD_Results/results_with_pd_v1_abs%02dpp_a_20261110_165947_PDfix_TCCcap_PopFix.csv",
-                          scn, scn), scn)
+files <- setNames(file.path(sprintf("abs%02dpp", scn), "PD_Results", basename(run_file(scn))),
+                  scn)
 ```
 
 # Data
@@ -89,7 +89,7 @@ S_out <- S %>% transmute(
   `Mean achieved Δ NDVI` = round(mean_dndvi, 4),
   `Tracts land-constrained (%)` = round(land, 1),
   `Tracts hitting canopy ceiling (%)` = round(hit, 1))
-readr::write_csv(S_out, file.path("./data/data_desc", paste0("scenario_summary_", ymd, ".csv")))
+readr::write_csv(S_out, file.path(dir.desc, paste0("scenario_summary_", ymd, ".csv")))
 
 ## (b) publication-formatted table (metrics as rows, scenarios as columns).
 ##     Uses gt if available (renders to HTML/Word/PNG); falls back to a plain CSV.
@@ -99,9 +99,9 @@ if (requireNamespace("gt", quietly = TRUE)) {
   gt_tab <- gt::gt(tab_long) %>%
     gt::tab_header(title = sprintf("Table 1. Greening-scenario comparison across %d US study cities", n_cities)) %>%
     gt::tab_source_note(paste0("ROI = health-cost savings / implementation cost. Model: ", run_name, " (V1, version a)."))
-  gt::gtsave(gt_tab, file.path("./data/data_desc", paste0("scenario_summary_Table1_", ymd, ".html")))
+  gt::gtsave(gt_tab, file.path(dir.desc, paste0("scenario_summary_Table1_", ymd, ".html")))
 } else {
-  readr::write_csv(tab_long, file.path("./data/data_desc", paste0("scenario_summary_Table1_", ymd, ".csv")))
+  readr::write_csv(tab_long, file.path(dir.desc, paste0("scenario_summary_Table1_", ymd, ".csv")))
 }
 ```
 
@@ -160,7 +160,7 @@ fig1 <- (pa | pb) / (pc | pdp) +
   plot_annotation(title = sprintf("Diminishing mental-health returns to urban canopy expansion (%d US cities)", n_cities),
                   theme = theme(plot.title = element_text(face = "bold", size = 13)))
 print(fig1)
-ggsave(file.path("./figures", paste0("fig_scenario_frontier_", ymd, ".png")), fig1,
+ggsave(file.path(dir.figures, paste0("fig_scenario_frontier_", ymd, ".png")), fig1,
        width = 11, height = 8.5, dpi = 300)
 ```
 
@@ -198,7 +198,7 @@ p_tgt <- ggplot() +
                   ylim = c(0, 1.12 * max(blanket$case_k, t10$cum_case))) +
   theme_classic(base_size = 11) + theme(plot.title = element_text(face = "bold"))
 print(p_tgt)
-ggsave(file.path("./figures", paste0("fig_scenario_targeting_", ymd, ".png")), p_tgt,
+ggsave(file.path(dir.figures, paste0("fig_scenario_targeting_", ymd, ".png")), p_tgt,
        width = 8, height = 6, dpi = 300)
 ```
 

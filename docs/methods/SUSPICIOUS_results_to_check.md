@@ -1,5 +1,7 @@
 # Suspicious results to double-check
 
+> Files moved on 2026-12-11: the tables named below are now in `results/tables/2026-07_june-run/`; figures are in `results/figures/`.
+
 Log of anomalies found while comparing the three greening scenarios (Cost_NDVI_TCCAdjusted_Monotonic_V1, `_a` files) and during the equity / prevalence work. None are necessarily errors, but each should be confirmed before the narrative is locked. Scenario totals are over the 76 study cities / 14,396 tracts.
 
 ---

@@ -18,12 +18,12 @@ A city is excluded if **no tract** within it has a valid baseline depression pre
 
 ## Files
 
-- `excluded_cities.csv` — the 4 excluded cities (GEOID, name, reason).
-- `study_cities_n72.csv` — the 72 retained study cities.
-- `scenario_summary_Table1.xlsx`, `scenario_summary_publication.csv` — regenerated at n = 72.
-- `figures/fig_scenario_frontier.png`, `figures/fig_scenario_targeting.png` — regenerated at n = 72.
+- `results/tables/2026-07_june-run/excluded_cities.csv` — the 4 excluded cities (GEOID, name, reason).
+- `results/tables/2026-07_june-run/study_cities_n72.csv` — the 72 retained study cities.
+- `results/tables/2026-07_june-run/scenario_summary_Table1.xlsx`, `results/tables/2026-07_june-run/scenario_summary_publication.csv` — regenerated at n = 72.
+- `results/figures/fig_scenario_frontier.png`, `results/figures/fig_scenario_targeting.png` — regenerated at n = 72.
 - `code/13-scenario-comparison.Rmd` — applies the `excl_cities` filter (documented in-script).
-- `SUSPICIOUS_results_to_check.md` (item 3b) — full diagnosis and resolution.
+- `docs/methods/SUSPICIOUS_results_to_check.md` (item 3b) — full diagnosis and resolution.
 
 ## Regenerated at n = 72 (done)
 
@@ -31,10 +31,10 @@ All earlier deliverables have been refreshed to n = 72 by adding the `excl_citie
 filter at the data-loading stage of `code/11-summary-by-citylevel-ecoregion.Rmd`
 (so every downstream table/figure inherits it). Updated outputs:
 
-- `preventable_cases_by_city_level.xlsx` — city-size classification (n cities: <250k 16, 250k–500k 29, 500k–1M 18, ≥1M 9; total 72).
-- `figures/fig_equity_svi.png` + `equity_T1_by_svi_quartile_n72.csv` — equity 4-panel and quartile table (gap ~58%, ROI 1.1 → 4.4 across Q1→Q4; per-capita 5.4 → 6.0).
-- `figures/map_preventable_by_region.png` — regional map (72 points).
-- `figures/fig_priority_map.png` — bivariate priority map (72 cities; Miami/Hialeah removed).
-- `scenario_summary_Table1.xlsx`, both scenario figures — already at n = 72.
+- `results/tables/2026-07_june-run/preventable_cases_by_city_level.xlsx` — city-size classification (n cities: <250k 16, 250k–500k 29, 500k–1M 18, ≥1M 9; total 72).
+- `results/figures/fig_equity_svi.png` + `results/tables/2026-07_june-run/equity_T1_by_svi_quartile_n72.csv` — equity 4-panel and quartile table (gap ~58%, ROI 1.1 → 4.4 across Q1→Q4; per-capita 5.4 → 6.0).
+- `results/figures/map_preventable_by_region.png` — regional map (72 points).
+- `results/figures/fig_priority_map.png` — bivariate priority map (72 cities; Miami/Hialeah removed).
+- `results/tables/2026-07_june-run/scenario_summary_Table1.xlsx`, both scenario figures — already at n = 72.
 
 Effect on totals throughout: preventable cases unchanged (excluded cities ≈ 0), cost −$94M at +10%, ROI 0.93 → 0.95. The depression-prevalence map already excluded these cities via its inner join. The interaction-model and targeting/robustness equity panels (Section 8g–8h) will re-run at n = 72 automatically from the filtered `dat`; regenerate their PNGs when convenient.

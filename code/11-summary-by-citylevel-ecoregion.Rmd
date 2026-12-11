@@ -30,9 +30,9 @@ library(knitr)
 
 ymd <- format(Sys.time(), "%Y%m%d")
 
-## Google Drive root (edit for your machine)
-dir.g <- '/Users/yingjiel/Library/CloudStorage/GoogleDrive-yingjiel@stanford.edu/Shared drives'
-dir.desc <- './data/data_desc'
+## Paths and model run: code/_dir_packages.R (shared drive = INVEST_SHARED_DRIVE)
+source(here::here("code", "_dir_packages.R"))
+# dir.desc = data/derived
 dir.500  <- file.path(dir.g, 'invest-health/City500')
 ```
 
@@ -83,9 +83,8 @@ f_eco <- file.path(dir.g, 'invest-health/shp/us_eco_l3/NA_CEC_Eco_Level3/NA_CEC_
 ```{r rebuild-dat-city}
 ## --- model output (tract level) ---
 ## LowFirst + DC + PD fix + TCC cap + population-alignment fix (2026-11-10)
-f <- file.path(dir.500, 'Cost_NDVI_TCCAdjusted_LowFirst_withDC_PDfix_TCCcap_PopFix_20261110',
-  sprintf('V1/abs%02dpp/PD_Results/results_with_pd_v1_abs%02dpp_a_20261110_165947_PDfix_TCCcap_PopFix.csv',
-          tcc_inc, tcc_inc))
+f <- run_file(tcc_inc)   # V1, GAM version a
+## run_name and file pattern are set in code/_dir_packages.R
 prev_case <- read_csv(f, show_col_types = FALSE)
 
 dat <- prev_case %>%
@@ -326,7 +325,7 @@ p_region_map <- ggplot() +
 
 p_region_map
 
-ggsave(file.path("./figures", paste0("map_preventable_by_region_", ymd, ".png")),
+ggsave(file.path(dir.figures, paste0("map_preventable_by_region_", ymd, ".png")),
        p_region_map, width = 7, height = 5, units = "in", dpi = 300)
 ```
 
@@ -547,7 +546,7 @@ pd_panel <- eq %>% group_by(svi_q) %>%
 if (requireNamespace("patchwork", quietly = TRUE)) {
   fig_eq <- patchwork::wrap_plots(pa, pb, pc, pd_panel, ncol = 2)
   print(fig_eq)
-  ggsave(file.path("./figures", paste0("fig_equity_svi_", ymd, ".png")),
+  ggsave(file.path(dir.figures, paste0("fig_equity_svi_", ymd, ".png")),
          fig_eq, width = 11, height = 8.5, dpi = 300)
 } else {
   print(pa); print(pb); print(pc); print(pd_panel)   # patchwork not installed
@@ -660,7 +659,7 @@ p_surface <- p_surface +
         plot.title = element_text(face = "bold", size = 10),
         plot.subtitle = element_text(size = 8, colour = "grey35"))
 print(p_surface)
-ggsave(file.path("./figures", paste0("fig_roi_surface_", ymd, ".png")),
+ggsave(file.path(dir.figures, paste0("fig_roi_surface_", ymd, ".png")),
        p_surface, width = 4, height = 5, dpi = 300)
 ```
 
@@ -720,7 +719,7 @@ p_target <- ggplot(curves, aes(budget*100, cases*100, colour = strategy)) +
   theme_classic(base_size = 10) +
   theme(plot.title = element_text(face = "bold", size = 10))
 print(p_target)
-ggsave(file.path("./figures", paste0("fig_targeting_curve_", ymd, ".png")),
+ggsave(file.path(dir.figures, paste0("fig_targeting_curve_", ymd, ".png")),
        p_target, width = 4, height = 5, dpi = 300)
 ```
 
@@ -730,7 +729,7 @@ ggsave(file.path("./figures", paste0("fig_targeting_curve_", ymd, ".png")),
 if (requireNamespace("patchwork", quietly = TRUE)) {
   fig_targeting <- patchwork::wrap_plots(p_surface, p_target, ncol = 2)
   print(fig_targeting)
-  ggsave(file.path("./figures", paste0("fig_equity_targeting_", ymd, ".png")),
+  ggsave(file.path(dir.figures, paste0("fig_equity_targeting_", ymd, ".png")),
          fig_targeting, width = 7, height = 4, dpi = 300)
 } else {
   message("Install 'patchwork' to combine the panels (install.packages('patchwork')).")
@@ -806,7 +805,7 @@ p_rb_b <- ggplot(grad, aes(svi_mid, roi, colour = scheme)) +
 if (requireNamespace("patchwork", quietly = TRUE)) {
   fig_rb <- patchwork::wrap_plots(p_rb_a, p_rb_b, ncol = 2)
   print(fig_rb)
-  ggsave(file.path("./figures", paste0("fig_equity_robustness_", ymd, ".png")),
+  ggsave(file.path(dir.figures, paste0("fig_equity_robustness_", ymd, ".png")),
          fig_rb, width = 11, height = 5, dpi = 300)
 } else { print(p_rb_a); print(p_rb_b) }
 ```
@@ -972,7 +971,7 @@ inset_row <- plot_grid(plotlist = insets, nrow = 1, align = "hv", axis = "tb")
 ## stack map over inset row (rel_heights tunes the map:inset proportion)
 p_priority <- plot_grid(main_panel, inset_row, ncol = 1, rel_heights = c(2, 1))
 print(p_priority)
-ggsave(file.path("./figures", paste0("fig_priority_map_", ymd, "-4.png")),
+ggsave(file.path(dir.figures, paste0("fig_priority_map_", ymd, "-4.png")),
        p_priority, width = 7, height = 7.5, dpi = 300)
 
 ## the top priority cities (largest share of cases in priority tracts)

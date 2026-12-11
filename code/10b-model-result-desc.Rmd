@@ -23,10 +23,10 @@ require(scales) # to access break formatting functions
 ymd <- format(Sys.time(), "%Y%m%d"); ymd
 
 
-dir.g <- 'G:/Shared drives' # on Windows
-dir.g <- '/Users/yingjiel/Library/CloudStorage/GoogleDrive-yingjiel@stanford.edu/Shared drives' # on Mac
+source(here::here("code", "_dir_packages.R"))  # dir.g, dir.500, dir.desc, dir.figures, run_file()
+# dir.g = INVEST_SHARED_DRIVE (see .Renviron.example)
 
-dir.desc  <- './data/data_desc'
+# dir.desc = data/derived (set in code/_dir_packages.R)
 dir.batch <- file.path(dir.g, 'invest-health/City')
 dir.500   <- file.path(dir.g, 'invest-health/City500')
 ```
@@ -39,7 +39,7 @@ dir.500   <- file.path(dir.g, 'invest-health/City500')
 
 ```{r - pop}
 
-dir.aois  <- "./data/aoi/places_in_or_touching_metros_487.shp"
+dir.aois  <- file.path(dir.shp, "places_in_or_touching_metros_487.shp")
 
 aois <- st_read(dir.aois) %>% st_drop_geometry()
 
@@ -283,7 +283,7 @@ ggplot(df_bat, aes(x = r_squared, fill = n_tracts_cat)) +
     plot.subtitle = element_text(hjust = 0.5, size = 9))
 
 
-f <- paste0('./figures/fitting_curve_byNtract_', ymd, '.png')
+f <- paste0(dir.figures, '/fitting_curve_byNtract_', ymd, '.png')
 ggsave(f, width = 8, height = 6, units = 'in', dpi = 300)
 ```
 
@@ -333,7 +333,7 @@ ggplot(dat, aes(x = treecover_mean,
     legend.box.background = element_rect(colour = "gray", fill = "gray95"), 
     legend.position = c(0.9, 0.15))
 
-f <- paste0('./figures/treecover_vs_total_case_', ymd, '.png')
+f <- paste0(dir.figures, '/treecover_vs_total_case_', ymd, '.png')
 ggsave(f, width = 8, height = 6, units = 'in', dpi = 300)
 ```
 
@@ -455,7 +455,7 @@ names(df_bat)
 
 ```{r load point shp}
 
-f <- file.path('G:/Shared drives/invest-health', 'shp', 'aoi487_polylabel.gpkg')
+f <- file.path(dir.shp, 'aoi487_polylabel.gpkg')
 
 pt <- st_read(f)
 

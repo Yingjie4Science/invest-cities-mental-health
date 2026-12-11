@@ -23,10 +23,10 @@ require(scales) # to access break formatting functions
 ymd <- format(Sys.time(), "%Y%m%d"); ymd
 
 
-dir.g <- 'G:/Shared drives' # on Windows
-dir.g <- '/Users/yingjiel/Library/CloudStorage/GoogleDrive-yingjiel@stanford.edu/Shared drives' # on Mac
+source(here::here("code", "_dir_packages.R"))  # dir.g, dir.500, dir.desc, dir.figures, run_file()
+# dir.g = INVEST_SHARED_DRIVE (see .Renviron.example)
 
-dir.desc  <- './data/data_desc'
+# dir.desc = data/derived (set in code/_dir_packages.R)
 dir.batch <- file.path(dir.g, 'invest-health/City')
 dir.500   <- file.path(dir.g, 'invest-health/City500')
 ```
@@ -76,8 +76,8 @@ aois <- st_read(dir.aois) %>% st_drop_geometry()
 ## Model run: LowFirst + DC + PD fix + TCC cap + population-alignment fix (2026-11-10).
 ## Scenarios are ABSOLUTE tree-cover increases (abs05/10/15/20/50pp), not the
 ## relative +10/30/50 % of the earlier Monotonic_V1 run.
-f <- file.path(dir.500, 'Cost_NDVI_TCCAdjusted_LowFirst_withDC_PDfix_TCCcap_PopFix_20261110',
-               'V1/abs10pp/PD_Results/results_with_pd_v1_abs10pp_a_20261110_165947_PDfix_TCCcap_PopFix.csv')
+f <- run_file(10)   # V1, +10 pp, GAM version a
+## run_name and file pattern are set in code/_dir_packages.R
 prev_case <- read_csv(f, show_col_types = FALSE)
 
 length(unique(prev_case$city))
@@ -198,7 +198,7 @@ dat %>%
     legend.box.background = element_rect(colour = "gray", fill = "gray95"), 
     legend.position = c(0.9, 0.15))
 
-f <- paste0('./figures/pd_vs_tcc_', ymd, '.png')
+f <- paste0(dir.figures, '/pd_vs_tcc_', ymd, '.png')
 ggsave(f, width = 8, height = 6, units = 'in', dpi = 300)
 ```
 
@@ -319,7 +319,7 @@ ggplot() +
     plot.subtitle = element_text(hjust = 0.5, color = "gray50")
   )
 
-f <- paste0('./figures/pd_map_', ymd, '.png')
+f <- paste0(dir.figures, '/pd_map_', ymd, '.png')
 ggsave(f, width = 7, height = 4, units = 'in', dpi = 300)
 ```
 

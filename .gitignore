@@ -10,11 +10,23 @@ test.R
 
 
 ## others
-data/
+# data: local working copy only; inputs live on the shared drive (see data/README.md)
+**/data/*
+!/data/README.md
+# legacy figure folders; current figures go to results/figures/
 figures/
 figs/
-results/
+results/figures/
 processing/
+
+# unpublished manuscript drafts and AI reviews: keep out of this public repo
+docs/manuscript/
+docs/reviews/
+
+# OS / editor files
+.DS_Store
+.idea/
+.vscode/
 *.mxd
 *.gslides
 *.gdoc
@@ -67,8 +79,6 @@ vignettes/*.pdf
 # R Environment Variables
 .Renviron
 
-# pkgdown site
-docs/
 
 # translation temp files
 po/*~

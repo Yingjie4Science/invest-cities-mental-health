@@ -11,7 +11,7 @@ output: html_document
 ```{r}
 rm(list = ls())
 
-source("./code/_dir_packages.R")
+source(here::here("code", "_dir_packages.R"))
 
 ```
 
@@ -80,7 +80,7 @@ tm_shape(combined_sf_sub) +
 
 
 ## save figure 
-f <- paste0(dir.figures, "health_map_time_series_", str_to_title(var), ".png")
+f <- paste0(dir.figures, "/health_map_time_series_", str_to_title(var), ".png")
 tmap_save(filename = f, width = 7, height = 5)
 
 ```

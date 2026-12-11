@@ -10,7 +10,7 @@ output: html_document
     - reads CDC PLACES 2021 tract-level depression prevalence (DEPRESS, %)
     - aggregates to city level as a POPULATION-WEIGHTED mean
     - maps each study city: colour = prevalence, size = population density
-  Primary output: ./figures/fig_depression_map_sel2ected_<date>.png
+  Primary output: results/figures/fig_depression_map_sel2ected_<date>.png
   (A national all-cities map and a cowplot two-panel are optional, at the end.)
 -->
 
@@ -23,7 +23,7 @@ library(readr)
 library(cowplot)   # only needed for the optional multi-panel at the end
 
 ymd     <- format(Sys.time(), "%Y%m%d")
-dir.g   <- "/Users/yingjiel/Library/CloudStorage/GoogleDrive-yingjiel@stanford.edu/Shared drives"
+source(here::here("code", "_dir_packages.R"))  # dir.g, dir.500, dir.desc, dir.figures, run_file()
 dir.risk<- file.path(dir.g, "invest-health/data/0_input_data/risk")
 dir.500 <- file.path(dir.g, "invest-health/City500")   # model outputs (selected-city list)
 ```
@@ -49,7 +49,7 @@ city_dep <- st_join(prev_pt, places, join = st_within, left = FALSE) %>%
   group_by(GEOID_PLAC, NAME_PLACE) %>%
   summarise(depress_pw = weighted.mean(DEPRESS, w = TtlPplt, na.rm = TRUE),  # pop-weighted
             n_tracts   = dplyr::n(), .groups = "drop")
-write_csv(city_dep, file.path("./data/data_desc", paste0("city_depression_", ymd, ".csv")))
+write_csv(city_dep, file.path(dir.desc, paste0("city_depression_", ymd, ".csv")))
 ```
 
 ```{r city-points-and-selection}
@@ -58,8 +58,7 @@ pts <- st_read(file.path(dir.g, "invest-health/shp/aoi487_polylabel.gpkg"), quie
   st_transform(5070) %>% select(GEOID_PLAC, NAME_PLACE, POP_KM2_le)
 
 ## selected study-city GEOIDs come from the model output (`city` column)
-f_sel   <- file.path(dir.500, "Cost_NDVI_TCCAdjusted_LowFirst_withDC_PDfix_TCCcap_PopFix_20261110",
-  "V1/abs10pp/PD_Results/results_with_pd_v1_abs10pp_a_20261110_165947_PDfix_TCCcap_PopFix.csv")
+f_sel   <- run_file(10)   # V1, +10 pp, GAM a (run set in code/_dir_packages.R)
 sel_ids <- read_csv(f_sel, show_col_types = FALSE)$city |>
   (\(x) formatC(as.numeric(x), width = 7, flag = "0", format = "d"))() |> unique()
 
@@ -99,7 +98,7 @@ p_sel <- ggplot() +
   theme(plot.title = element_text(face = "bold"), legend.position = "right")
 
 p_sel
-ggsave(file.path("./figures", paste0("fig_depression_map_sel2ected_", ymd, "-.png")),
+ggsave(file.path(dir.figures, paste0("fig_depression_map_sel2ected_", ymd, "-.png")),
        p_sel, width = 7, height = 4, dpi = 300)
 ```
 
@@ -139,7 +138,7 @@ panels <- plot_grid(p_all + theme(legend.position = "none"),
                     ncol = 1, align = "v")
 p_two  <- plot_grid(panels, legend, ncol = 2, rel_widths = c(1, 0.22))
 p_two
-ggsave(file.path("./figures", paste0("fig_depression_map_2panel_", ymd, "-.png")),
+ggsave(file.path(dir.figures, paste0("fig_depression_map_2panel_", ymd, "-.png")),
        p_two, width = 9, height = 11, dpi = 300)
 ```
 

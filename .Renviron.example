@@ -1,0 +1,12 @@
+# Copy this file to `.Renviron` in the project root (it is git-ignored),
+# set the path for your machine, then restart R.
+#
+# INVEST_SHARED_DRIVE = the local folder that contains the "invest-health"
+# shared drive (model runs in invest-health/City500, shapefiles in invest-health/shp).
+#
+# macOS (Google Drive for desktop):
+#   INVEST_SHARED_DRIVE="/Users/<you>/Library/CloudStorage/GoogleDrive-<account>/Shared drives"
+# Windows:
+#   INVEST_SHARED_DRIVE="G:/Shared drives"
+
+INVEST_SHARED_DRIVE=""

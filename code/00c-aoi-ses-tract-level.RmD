@@ -15,7 +15,7 @@ rm(list = ls())
 
 getwd()
 
-source("./code/_dir_packages.R")
+source(here::here("code", "_dir_packages.R"))
 
 library(sf)
 library(tidycensus)
@@ -121,7 +121,7 @@ ggplot(tract_acs, aes(fill = estimate)) +
 
 
 getwd()
-f <- paste0(dir.figures, "acs_san_francisco_tract_", yr, '_', vars, ".png"); f
+f <- paste0(dir.figures, "/acs_san_francisco_tract_", yr, '_', vars, ".png"); f
 ggsave(f, width = 8, height = 6, units = 'in', dpi = 300)
 ```
 
@@ -367,7 +367,7 @@ map <-
 # map
 
 # Save the map to file
-f <- paste0(dir.figures, "acs_tract_urban_facets_", v, ".png")
+f <- paste0(dir.figures, "/acs_tract_urban_facets_", v, ".png")
 tmap_save(tm = map, filename = f, dpi = 300, width = 180, height = 150, units = "mm")
 ```
 

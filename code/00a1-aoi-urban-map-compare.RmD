@@ -21,7 +21,7 @@ editor_options:
 ```{r include=FALSE}
 rm(list = ls())
 
-source("./code/_dir_packages.R")
+source(here::here("code", "_dir_packages.R"))
 
 library(sf)
 library(tidycensus)
@@ -146,7 +146,7 @@ for (city.i in cities) {
                 title = "Map Layers")
   map
   # Save the map to file
-  f <- paste0(dir.figures, "map_layers_", city.i, v, ".png")
+  f <- paste0(dir.figures, "/map_layers_", city.i, v, ".png")
   tmap_save(tm = map, filename = f, dpi = 300, width = 180, height = 150, units = "mm")
 
 }

@@ -15,7 +15,7 @@ library(ggplot2)
 require(scales) # to access break formatting functions
 
 
-dir.cost <- './data/cost/'
+source(here::here("code", "_dir_packages.R")); dir.cost <- paste0(here::here('data', 'cost'), '/')
 
 today <- format(Sys.time(), "%Y%m%d"); today
 ```
@@ -120,7 +120,7 @@ dat_depress_ctr_p %>%
   theme_bw() +
   theme(axis.title.y=element_blank())
 
-f <- paste0('./figures/', 'mental_dx_cost_', v, '_', today, '.png'); f
+f <- paste0(dir.figures, '/', 'mental_dx_cost_', v, '_', today, '.png'); f
 ggsave(f, plot = last_plot(), width = 7, height = 7, units = 'in', dpi = 300, bg = NULL)
 
 ```
@@ -224,7 +224,7 @@ df_ctr_dx_p %>%
   theme_bw() +
   theme(axis.title.y=element_blank())
 
-f <- paste0('./figures/', 'mental_cost_', v, '_', today, '.png'); f
+f <- paste0(dir.figures, '/', 'mental_cost_', v, '_', today, '.png'); f
 ggsave(f, plot = last_plot(), width = 7, height = 7, units = 'in', dpi = 300, bg = NULL)
 ```
 
@@ -271,7 +271,7 @@ df_select %>%
   theme_bw() +
   theme(axis.title.y=element_blank())
 
-f <- paste0('./figures/', 'mental_cost_select_', v, '_', today, '.png'); f
+f <- paste0(dir.figures, '/', 'mental_cost_select_', v, '_', today, '.png'); f
 ggsave(filename = f, plot = last_plot(), width = 7, height = 7, units = 'in', dpi = 300, bg = NULL)
 ```
 

@@ -5,20 +5,45 @@
 
 ## Directory structure
 ```
-invest-mental-health/
-  ├── code/
-      ├── nature-exposure/ 
-      ├── greening-targets/
-      ├── 
-  ├── data/ 
-      ├── raw
-      ├── intermediate
-      ├── output
-      ├── 
-  ├── docs/
-  ├── figures/
-
+invest-cities-mental-health/
+├── code/                  analysis scripts, run in numbered order (Rmd/R and Jupyter mixed)
+│   ├── _dir_packages.R    shared setup: paths, current model run, run_file(), packages
+│   └── nature-visibility/ third-party green-view code (own license)
+├── model/                 InVEST urban mental-health model + GUI (Python; see model/README.MD)
+├── pipelines/
+│   └── urban_greening_targets/   scraper/extractor for city greening targets
+├── data/                  local working copy, git-ignored (see data/README.md)
+│   ├── derived/           tables computed by the Rmds (dir.desc)
+│   └── external/          collaborator material
+├── results/
+│   ├── tables/            final tables, tracked (2026-07_june-run/ = old relative-% run)
+│   └── figures/           figures written by the Rmds (dir.figures), git-ignored
+├── docs/
+│   ├── methods/           methods notes and QA logs (tracked)
+│   ├── images/            illustrations
+│   ├── manuscript/        drafts, git-ignored (repo is public)
+│   └── reviews/           AI review prompts, reports and syntheses, git-ignored
+├── environment.yml        Python environment
+└── .Renviron.example      template for the shared-drive path
 ```
+
+## Reproducing the analysis
+
+1. **Shared drive.** Model inputs and runs live on the `invest-health` shared drive.
+   Copy `.Renviron.example` to `.Renviron`, set `INVEST_SHARED_DRIVE`, restart R.
+2. **Python.** `conda env create -f environment.yml && conda activate invest`.
+3. **R.** Open `invest-cities-mental-health.Rproj`. Each Rmd starts with
+   `source(here::here("code", "_dir_packages.R"))`, so it can be knitted from any
+   folder; outputs go to `data/derived/` and `results/figures/`.
+4. **Model run.** All current results use one run, set in `code/_dir_packages.R`
+   (`run_name`, `run_stamp`, `run_suffix`). Change those lines to switch runs.
+5. **Order.** `00*` study area and SVI → `04` health baseline → `05` cost of depression
+   → `10*` model results → `11` city/ecoregion/equity summaries → `12` prevalence maps
+   → `13` scenario comparison.
+
+Some older data-prep scripts (`00a1`, `00b3`, `00c`, `00d`) and the notebooks still
+contain machine-specific paths (`D:/`, `G:/`); they are kept as a record of how the
+inputs were built and are not needed to reproduce the current results.
 
 ## Nature Exposure
 

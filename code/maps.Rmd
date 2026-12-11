@@ -196,5 +196,5 @@ p_balance_percap <-
 
 ps <- tmap_arrange(p_pop, p_lc, p_balance_percap, 
                    p_d,   p_s,  p_balance, nrow = 2)
-tmap_save(ps, filename = paste0(dir.here, "/figures/UNA.jpeg"), height=9, width=16, units="in", dpi=300)
+tmap_save(ps, filename = paste0(dir.here, "/results/figures/UNA.jpeg"), height=9, width=16, units="in", dpi=300)
 ```
